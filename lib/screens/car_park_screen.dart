@@ -43,12 +43,28 @@ class _CarParkScreenState extends State<CarParkScreen> {
   /// Whether the position is being looked up.
   bool _locating = false;
 
+  /// Looks the position up again when the app returns to the screen, as the
+  /// user may have moved or changed their location settings.
+  late final AppLifecycleListener _lifecycle;
+
   @override
   void initState() {
     super.initState();
     // Started separately so that searching need not wait for the location.
     _future = _load();
     _updateLocation();
+    // Not onResume, which also follows the closing of a permission prompt.
+    _lifecycle = AppLifecycleListener(
+      onShow: () => setState(() {
+        _updateLocation(askPermission: false);
+      }),
+    );
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
   }
 
   void _reload() {
@@ -72,9 +88,10 @@ class _CarParkScreenState extends State<CarParkScreen> {
       carPark.suburb == search || carPark.name == search;
 
   /// The phone's position, or why it is not available. Never throws.
-  Future<({LatLng? origin, String? error})> _locate() async {
+  Future<({LatLng? origin, String? error})> _locate(bool askPermission) async {
     try {
-      return (origin: await _location.current(), error: null);
+      final origin = await _location.current(askPermission: askPermission);
+      return (origin: origin, error: null);
     } on LocationException catch (e) {
       return (origin: null, error: e.message);
     } catch (_) {
@@ -82,11 +99,13 @@ class _CarParkScreenState extends State<CarParkScreen> {
     }
   }
 
-  Future<void> _updateLocation() async {
+  /// Only a launch, refresh or retry may [askPermission]; automatic updates
+  /// must not interrupt the user with a prompt.
+  Future<void> _updateLocation({bool askPermission = true}) async {
     // One request at a time: a second permission request would fail.
     if (_locating) return;
     _locating = true;
-    final located = await _locate();
+    final located = await _locate(askPermission);
     if (!mounted) return;
     setState(() {
       _locating = false;
@@ -123,6 +142,8 @@ class _CarParkScreenState extends State<CarParkScreen> {
     if (search == _search) return;
     setState(() {
       _search = search;
+      // The user may have moved since the position was last found.
+      if (search != null) _updateLocation(askPermission: false);
       _measure();
     });
   }

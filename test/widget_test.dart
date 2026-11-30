@@ -36,8 +36,12 @@ class _FakeLocation extends LocationService {
   /// Thrown instead of returning [position].
   LocationException? error;
 
+  /// Whether each request so far was allowed to prompt for permission.
+  final prompts = <bool>[];
+
   @override
-  Future<LatLng> current() async {
+  Future<LatLng> current({bool askPermission = true}) async {
+    prompts.add(askPermission);
     if (error case final error?) throw error;
     return position;
   }
@@ -49,7 +53,7 @@ class _SlowLocation extends LocationService {
   int requests = 0;
 
   @override
-  Future<LatLng> current() {
+  Future<LatLng> current({bool askPermission = true}) {
     requests++;
     return _answer.future;
   }
@@ -69,7 +73,8 @@ class _SlowLocation extends LocationService {
 
 class _BrokenLocation extends LocationService {
   @override
-  Future<LatLng> current() async => throw StateError('plugin failure');
+  Future<LatLng> current({bool askPermission = true}) async =>
+      throw StateError('plugin failure');
 }
 
 class _FakeRoutes extends RouteService {
@@ -623,6 +628,57 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('14.5 km (straight-line)'), findsOneWidget);
     expect(retry, findsOneWidget);
+  });
+
+  testWidgets('picking a search measures from where the user is now', (tester) async {
+    final location = _FakeLocation();
+    await _pumpScreen(
+      tester,
+      [_facility('1', 'Hornsby', 'Hornsby', '100', '1')],
+      location: location,
+    );
+
+    location.position = (lat: -33.75, lng: 150.95);
+    await _pick(tester, 'Hornsby');
+
+    expect(find.text('7.2 km (straight-line)'), findsOneWidget);
+    // Only the launch may prompt.
+    expect(location.prompts, [true, false]);
+  });
+
+  testWidgets('returning to the app updates the location without a prompt', (tester) async {
+    final location = _FakeLocation()
+      ..error = LocationException('Location permission was denied.');
+    await _pumpScreen(
+      tester,
+      [_facility('1', 'Hornsby', 'Hornsby', '100', '1')],
+      location: location,
+    );
+
+    Future<void> go(List<AppLifecycleState> states) async {
+      for (final state in states) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pumpAndSettle();
+    }
+
+    // A permission prompt only makes the app inactive: no new request.
+    await go([AppLifecycleState.inactive, AppLifecycleState.resumed]);
+    expect(location.prompts, [true]);
+
+    // Back from the phone settings, where permission was granted.
+    location.error = null;
+    await go([
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]);
+    expect(location.prompts, [true, false]);
+    expect(find.byType(Card), findsOneWidget);
+    expect(find.text('Try location again'), findsNothing);
   });
 
   testWidgets('refreshing follows the user to a new location', (tester) async {

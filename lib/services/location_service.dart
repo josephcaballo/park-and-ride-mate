@@ -12,15 +12,16 @@ class LocationException implements Exception {
   String toString() => message;
 }
 
-/// Resolves the device's current position, requesting permission if needed.
+/// Resolves the device's current position.
 class LocationService {
-  Future<LatLng> current() async {
+  /// Requests permission if it is needed and [askPermission] is true.
+  Future<LatLng> current({bool askPermission = true}) async {
     if (!await Geolocator.isLocationServiceEnabled()) {
       throw LocationException('Location services are turned off.');
     }
 
     var permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
+    if (permission == LocationPermission.denied && askPermission) {
       permission = await Geolocator.requestPermission();
     }
     if (permission == LocationPermission.denied) {
