@@ -46,17 +46,23 @@ class _CarParkScreenState extends State<CarParkScreen> {
     });
   }
 
-  /// The car parks within [_radiusKm] of the phone's current location.
+  /// The car parks within [_radiusKm] of the phone's current location,
+  /// nearest first.
   Future<List<CarPark>> _loadNearby() async {
     final results = await Future.wait<Object>([_location.current(), _api.fetchAll()]);
     final origin = results[0] as LatLng;
-    final nearby = (results[1] as List<CarPark>).where((c) {
-      final lat = c.latitude;
-      final lng = c.longitude;
-      return lat != null &&
-          lng != null &&
-          Geolocator.distanceBetween(origin.lat, origin.lng, lat, lng) <= _radiusKm * 1000;
-    }).toList();
+    final measured = [
+      for (final c in results[1] as List<CarPark>)
+        if ((c.latitude, c.longitude) case (final lat?, final lng?))
+          (
+            carPark: c,
+            meters: Geolocator.distanceBetween(origin.lat, origin.lng, lat, lng),
+          ),
+    ]..sort((a, b) => a.meters.compareTo(b.meters));
+    final nearby = [
+      for (final m in measured)
+        if (m.meters <= _radiusKm * 1000) m.carPark,
+    ];
 
     _origin = origin;
     // The user may have moved: drop a suburb that is now out of range, and
@@ -181,13 +187,10 @@ class _CarParkScreenState extends State<CarParkScreen> {
 
     final suburbs = {for (final c in carParks) c.suburb}.toList()..sort();
     final selected = suburbs.contains(_selectedSuburb) ? _selectedSuburb : _allSuburbs;
+    // Filtering keeps the nearest-first order.
     final visible = carParks
         .where((c) => selected == _allSuburbs || c.suburb == selected)
-        .toList()
-      ..sort((a, b) {
-        final bySuburb = a.suburb.compareTo(b.suburb);
-        return bySuburb != 0 ? bySuburb : a.name.compareTo(b.name);
-      });
+        .toList();
     final count = carParks.length == 1 ? '1 car park' : '${carParks.length} car parks';
 
     return Column(

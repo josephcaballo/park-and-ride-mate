@@ -93,6 +93,44 @@ void main() {
     expect(make('100', '130').available, 0);
   });
 
+  testWidgets('cards run from nearest to farthest, also after moving', (tester) async {
+    // Tall enough for all four cards to be built at once.
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final location = _FakeLocation()..position = (lat: -33.80, lng: 151.0);
+    await _pumpScreen(
+      tester,
+      [
+        // Listed out of order, with names that sort differently from distance.
+        _facility('1', 'Apple', 'Apple', '100', '1', latitude: '-33.70', longitude: '151.0'),
+        _facility('2', 'Cherry', 'Cherry', '100', '1', latitude: '-33.79', longitude: '151.0'),
+        _facility('3', 'Banana P1', 'Banana', '100', '1', latitude: '-33.75', longitude: '151.0'),
+        _facility('4', 'Banana P2', 'Banana', '100', '1', latitude: '-33.74', longitude: '151.0'),
+      ],
+      location: location,
+    );
+
+    List<String> topToBottom(List<String> names) =>
+        names..sort((a, b) {
+          double y(String name) => tester.getTopLeft(find.widgetWithText(Card, name)).dy;
+          return y(a).compareTo(y(b));
+        });
+    const all = ['Apple', 'Banana P1', 'Banana P2', 'Cherry'];
+
+    expect(topToBottom([...all]), ['Cherry', 'Banana P1', 'Banana P2', 'Apple']);
+
+    location.position = (lat: -33.69, lng: 151.0);
+    await tester.tap(find.byTooltip('Refresh'));
+    await tester.pumpAndSettle();
+    expect(topToBottom([...all]), ['Apple', 'Banana P2', 'Banana P1', 'Cherry']);
+
+    // A single suburb is ordered the same way.
+    await _pick(tester, 'Banana');
+    expect(topToBottom(['Banana P1', 'Banana P2']), ['Banana P2', 'Banana P1']);
+  });
+
   testWidgets('search box suggests suburbs and tidies up the typed text', (tester) async {
     await _pumpScreen(tester, [
       _facility('1', 'Seven Hills', 'Seven Hills', '100', '1'),
