@@ -4,19 +4,62 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-`peak_to_park_n_ride` is a freshly scaffolded Flutter app (`flutter create` template, version 1.0.0+1). `lib/main.dart` still holds the default counter demo and `test/widget_test.dart` is the default smoke test. There are no dependencies beyond `flutter` and `cupertino_icons`, no state management, routing, or asset configuration yet. The README is the stock Flutter one and carries no project-specific information. Update this file as real architecture emerges.
+`peak_to_park_n_ride` is a Flutter app (version 1.0.0+1, early development) that shows free spaces at Park&Ride car parks in New South Wales, using the Transport for NSW (TfNSW) Car Park API. It has a single screen. See `README.md` for user-facing behaviour, setup and known limitations.
 
 ## Commands
 
 - `flutter pub get` — install dependencies
 - `flutter run` — run on a connected device/emulator (add `-d <device-id>`)
-- `flutter analyze` — lint (uses `flutter_lints` via `analysis_options.yaml`; `android/`, `ios/`, `build/` are excluded)
+- `flutter analyze` — lint (uses `flutter_lints` via `analysis_options.yaml`; `build/` and the platform folders are excluded)
 - `flutter test` — run all tests
 - `flutter test test/widget_test.dart --plain-name "<test name>"` — run a single test
-- `dart format .` — format
+- `dart format <file>` — format. The existing code does not match the formatter's output, so `dart format .` rewrites most Dart files; do that only as a deliberate, separate change.
+
+## Configuration
+
+- The API key is `PARK_N_RIDE_API_KEY`, read from `--dart-define` if given, otherwise from `.env`.
+- `.env` is declared as an asset in `pubspec.yaml`, so it must exist (it may be empty for tests) or builds fail. Copy `.env.example`. Never commit or print its contents.
+
+## Architecture
+
+State is held in `StatefulWidget`s; there is no state management or routing package.
+
+- `lib/main.dart` — loads `.env` and starts `CarParkScreen`.
+- `lib/models/car_park.dart` — `CarPark` parsing and availability rules.
+- `lib/services/car_park_api.dart` — one request to `/v1/carpark/full-list`; drops facilities with no spaces.
+- `lib/services/location_service.dart` — device position through `geolocator`, with a 15 second limit.
+- `lib/services/route_service.dart` — driving estimates from the public OSRM demo server. Its call is commented out (see the TODO in the screen); only `TravelEstimate` is in use. Re-enabling it sends the user's location to that server.
+- `lib/screens/car_park_screen.dart` — screen state plus the private widgets for the search box, distance line and cards.
+
+`CarParkScreen` accepts `api`, `locationService` and `routeService` for tests.
+
+## Behaviour to preserve
+
+- Car park data and location load independently. Search must be usable while the location is loading or unavailable.
+- With no search, only car parks within 20 km (straight-line) are listed, nearest first. Search covers every suburb and car park name at any distance.
+- A failed location update keeps the last known position, shows a notice and offers a retry.
+- Only one location request runs at a time. Automatic updates (picking a search, returning to the app) pass `askPermission: false`.
+- The lifecycle hook is `onShow`, not `onResume`: closing a permission prompt also resumes the app, which could prompt again.
+- Occupancy may be unknown (`occupied` and `available` are null). Never treat it as zero.
+- `SpaceLevel` (green above 50% free, red below 10%, orange between) drives the card colours and labels. `Availability` follows the TfNSW formula and tells "Full" from "Almost Full".
+- When height is short, only the search box stays fixed and everything else scrolls.
+- The search box hint is "Search suburb" (requested wording), although car park names are searchable too.
+
+## Gotchas
+
+- API numbers arrive as strings. The feed has no accessible (disabled) parking field.
+- `Autocomplete` recomputes suggestions only when the text changes, so tapping a box that shows the current pick clears it.
+- A `Future` that may fail before `FutureBuilder` listens needs `..ignore()`.
+- `setState` callbacks must not return a `Future`; use a block body.
+
+## Testing
+
+- All tests are in `test/widget_test.dart`, using `MockClient` and fake location services.
+- A pending location shows a spinner, so `pumpAndSettle` times out. Pump fixed frames instead (`_pumpFrames`, or `settle: false`).
+- The list builds only what is near the viewport; enlarge `tester.view` when a test needs several cards.
 
 ## Notes
 
-- Dart SDK constraint is `^3.13.0`, so the code uses dot-shorthand syntax (e.g. `colorScheme: .fromSeed(...)` in `lib/main.dart`). Keep that in mind before assuming older Dart/Flutter versions.
+- Dart SDK constraint is `^3.13.0`, and the code uses recent syntax (records, patterns, null-aware elements such as `?suburb`). Keep that in mind before assuming older Dart/Flutter versions.
 - The project targets Android and iOS only (web/windows/macos/linux folders were removed). The Android package/app id is still the default `com.example.peak_to_park_n_ride`.
-- The directory is not a git repository.
+- Location permissions are declared in `android/app/src/main/AndroidManifest.xml` and `ios/Runner/Info.plist`.
