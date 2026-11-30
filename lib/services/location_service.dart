@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:geolocator/geolocator.dart';
 
 typedef LatLng = ({double lat, double lng});
@@ -10,15 +12,16 @@ class LocationException implements Exception {
   String toString() => message;
 }
 
-/// Resolves the device's current position, requesting permission if needed.
+/// Resolves the device's current position.
 class LocationService {
-  Future<LatLng> current() async {
+  /// Requests permission if it is needed and [askPermission] is true.
+  Future<LatLng> current({bool askPermission = true}) async {
     if (!await Geolocator.isLocationServiceEnabled()) {
       throw LocationException('Location services are turned off.');
     }
 
     var permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
+    if (permission == LocationPermission.denied && askPermission) {
       permission = await Geolocator.requestPermission();
     }
     if (permission == LocationPermission.denied) {
@@ -30,7 +33,15 @@ class LocationService {
       );
     }
 
-    final position = await Geolocator.getCurrentPosition();
+    final Position position;
+    try {
+      // Give up eventually: nothing can be shown until a position arrives.
+      position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(timeLimit: Duration(seconds: 15)),
+      );
+    } on TimeoutException {
+      throw LocationException('Could not find your location. Please try again.');
+    }
     return (lat: position.latitude, lng: position.longitude);
   }
 }

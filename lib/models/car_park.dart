@@ -1,4 +1,7 @@
-enum Availability { available, almostFull, full }
+enum Availability { available, almostFull, full, unknown }
+
+/// How the share of free spaces is graded, for colouring a car park's card.
+enum SpaceLevel { plenty, limited, scarce, unknown }
 
 /// A Park&Ride facility with its current occupancy, parsed from the
 /// TfNSW Car Park API (`/v1/carpark?facility=<id>`). All numeric fields are
@@ -25,18 +28,37 @@ class CarPark {
   final String suburb;
   final String address;
   final int spots;
-  final int occupied;
+
+  /// Vehicles parked, or null if the API gave no readable figure.
+  final int? occupied;
   final double? latitude;
   final double? longitude;
   final String? messageDate;
 
   /// TfNSW recommended formula: availability = spots - occupancy.total.
-  int get available => (spots - occupied).clamp(0, spots);
+  /// Null if the occupancy is unknown.
+  int? get available => switch (occupied) {
+        final occupied? => (spots - occupied).clamp(0, spots),
+        null => null,
+      };
 
   Availability get availability {
+    final available = this.available;
+    if (available == null) return Availability.unknown;
     if (available < 1) return Availability.full;
     if (available < spots * almostFullThreshold) return Availability.almostFull;
     return Availability.available;
+  }
+
+  /// [SpaceLevel.plenty] with more than half the spaces free,
+  /// [SpaceLevel.scarce] below [almostFullThreshold], otherwise
+  /// [SpaceLevel.limited].
+  SpaceLevel get spaceLevel {
+    final available = this.available;
+    if (available == null) return SpaceLevel.unknown;
+    if (available > spots * 0.5) return SpaceLevel.plenty;
+    if (available < spots * almostFullThreshold) return SpaceLevel.scarce;
+    return SpaceLevel.limited;
   }
 
   factory CarPark.fromJson(Map<String, dynamic> json) {
@@ -52,7 +74,7 @@ class CarPark {
       suburb: suburb.isEmpty ? 'Unknown' : suburb,
       address: (location['address'] as String?)?.trim() ?? '',
       spots: int.tryParse('${json['spots']}') ?? 0,
-      occupied: int.tryParse('${occupancy['total']}') ?? 0,
+      occupied: int.tryParse('${occupancy['total']}'),
       latitude: double.tryParse('${location['latitude']}'.trim()),
       longitude: double.tryParse('${location['longitude']}'.trim()),
       messageDate: (json['MessageDate'] as String?)?.replaceAll(' ', ''),

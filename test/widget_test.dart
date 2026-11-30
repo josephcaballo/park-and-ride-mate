@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -11,24 +12,119 @@ import 'package:peak_to_park_n_ride/services/car_park_api.dart';
 import 'package:peak_to_park_n_ride/services/location_service.dart';
 import 'package:peak_to_park_n_ride/services/route_service.dart';
 
-Map<String, dynamic> _facility(String id, String name, String suburb, String spots, String total) => {
+/// Defaults to coordinates about 14.5 km from where [_FakeLocation] starts.
+Map<String, dynamic> _facility(
+  String id,
+  String name,
+  String suburb,
+  String spots,
+  String total, {
+  String latitude = ' -33.7',
+  String longitude = '150.9',
+}) => {
       'facility_id': id,
       'facility_name': 'Park&Ride - $name',
       'spots': spots,
-      'location': {'suburb': suburb, 'address': 'x', 'latitude': ' -33.7', 'longitude': '150.9'},
+      'location': {'suburb': suburb, 'address': 'x', 'latitude': latitude, 'longitude': longitude},
       'occupancy': {'total': total},
       'MessageDate': '2024-11-25T11:08:35',
     };
 
 class _FakeLocation extends LocationService {
+  LatLng position = (lat: -33.8, lng: 151.0);
+
+  /// Thrown instead of returning [position].
+  LocationException? error;
+
+  /// Whether each request so far was allowed to prompt for permission.
+  final prompts = <bool>[];
+
   @override
-  Future<LatLng> current() async => (lat: -33.8, lng: 151.0);
+  Future<LatLng> current({bool askPermission = true}) async {
+    prompts.add(askPermission);
+    if (error case final error?) throw error;
+    return position;
+  }
+}
+
+/// Stays pending until the test completes it.
+class _SlowLocation extends LocationService {
+  var _answer = Completer<LatLng>();
+  int requests = 0;
+
+  @override
+  Future<LatLng> current({bool askPermission = true}) {
+    requests++;
+    return _answer.future;
+  }
+
+  Future<void> succeed(WidgetTester tester) async {
+    _answer.complete((lat: -33.8, lng: 151.0));
+    _answer = Completer();
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> fail(WidgetTester tester) async {
+    _answer.completeError(LocationException('Location permission was denied.'));
+    _answer = Completer();
+    await tester.pumpAndSettle();
+  }
+}
+
+class _BrokenLocation extends LocationService {
+  @override
+  Future<LatLng> current({bool askPermission = true}) async =>
+      throw StateError('plugin failure');
 }
 
 class _FakeRoutes extends RouteService {
   @override
   Future<TravelEstimate> estimate(LatLng from, LatLng to) async =>
       const TravelEstimate(meters: 12300, seconds: 1080, isRoute: true);
+}
+
+/// The search box's suggestion list.
+final _suggestionList = find.byType(AutocompleteHighlightedOption);
+
+Finder _suggestion(String suburb) =>
+    find.descendant(of: _suggestionList, matching: find.text(suburb));
+
+Future<void> _pumpScreen(
+  WidgetTester tester,
+  List<Map<String, dynamic>> facilities, {
+  LocationService? location,
+  bool settle = true,
+}) async {
+  final client = MockClient((request) async {
+    expect(request.url.path, '/v1/carpark/full-list');
+    return http.Response(jsonEncode(facilities), 200);
+  });
+  await tester.pumpWidget(MaterialApp(
+    home: CarParkScreen(
+      api: CarParkApi(client: client, apiKey: 'test'),
+      locationService: location ?? _FakeLocation(),
+      routeService: _FakeRoutes(),
+    ),
+  ));
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await _pumpFrames(tester);
+  }
+}
+
+Future<void> _pumpFrames(WidgetTester tester) async {
+  for (var i = 0; i < 5; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+Future<void> _pick(WidgetTester tester, String suburb) async {
+  await tester.tap(find.byType(TextField));
+  await tester.enterText(find.byType(TextField), suburb.substring(0, 3));
+  await tester.pumpAndSettle();
+  await tester.tap(_suggestion(suburb));
+  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -41,56 +137,680 @@ void main() {
     expect(make('100', '95').availability, Availability.almostFull);
     expect(make('100', '100').availability, Availability.full);
     expect(make('100', '130').available, 0);
+
+    for (final unreadable in ['', 'null', 'n/a']) {
+      expect(make('100', unreadable).available, isNull);
+      expect(make('100', unreadable).availability, Availability.unknown);
+      expect(make('100', unreadable).spaceLevel, SpaceLevel.unknown);
+    }
   });
 
-  testWidgets('dropdown filters the table and labels multi car park suburbs', (tester) async {
-    final client = MockClient((request) async {
-      expect(request.url.path, '/v1/carpark/full-list');
-      return http.Response(
-        jsonEncode([
-          _facility('1', 'Tallawong P1', 'Tallawong', '121', '21'),
-          _facility('2', 'Tallawong P2', 'Tallawong', '455', '30'),
-          _facility('3', 'Hornsby', 'Hornsby', '145', '145'),
-        ]),
-        200,
-      );
-    });
+  testWidgets('cards run from nearest to farthest, also after moving', (tester) async {
+    // Tall enough for all four cards to be built at once.
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(MaterialApp(
-      home: CarParkScreen(
-        api: CarParkApi(client: client, apiKey: 'test'),
-        locationService: _FakeLocation(),
-        routeService: _FakeRoutes(),
-      ),
-    ));
+    final location = _FakeLocation()..position = (lat: -33.80, lng: 151.0);
+    await _pumpScreen(
+      tester,
+      [
+        // Listed out of order, with names that sort differently from distance.
+        _facility('1', 'Apple', 'Apple', '100', '1', latitude: '-33.70', longitude: '151.0'),
+        _facility('2', 'Cherry', 'Cherry', '100', '1', latitude: '-33.79', longitude: '151.0'),
+        _facility('3', 'Banana P1', 'Banana', '100', '1', latitude: '-33.75', longitude: '151.0'),
+        _facility('4', 'Banana P2', 'Banana', '100', '1', latitude: '-33.74', longitude: '151.0'),
+      ],
+      location: location,
+    );
+
+    List<String> topToBottom(List<String> names) =>
+        names..sort((a, b) {
+          double y(String name) => tester.getTopLeft(find.widgetWithText(Card, name)).dy;
+          return y(a).compareTo(y(b));
+        });
+    const all = ['Apple', 'Banana P1', 'Banana P2', 'Cherry'];
+
+    expect(topToBottom([...all]), ['Cherry', 'Banana P1', 'Banana P2', 'Apple']);
+
+    location.position = (lat: -33.69, lng: 151.0);
+    await tester.tap(find.byTooltip('Refresh'));
     await tester.pumpAndSettle();
+    expect(topToBottom([...all]), ['Apple', 'Banana P2', 'Banana P1', 'Cherry']);
 
-    // "All suburbs": Car park column: suburb names, or descriptive names for multi car park suburbs.
-    expect(find.text('Car park'), findsOneWidget);
-    expect(find.text('Tallawong P1'), findsOneWidget);
-    expect(find.text('Tallawong P2'), findsOneWidget);
-    expect(find.text('Hornsby'), findsOneWidget);
-    expect(find.text('100'), findsOneWidget);
+    // A single suburb is ordered the same way.
+    await _pick(tester, 'Banana');
+    expect(topToBottom(['Banana P1', 'Banana P2']), ['Banana P2', 'Banana P1']);
+  });
 
-    Future<void> pick(String suburb) async {
-      await tester.tap(find.byType(DropdownButtonFormField<String>));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(suburb).last);
+  testWidgets('count, bar and chip share the band for the share of free spaces', (tester) async {
+    final green = (Colors.green.shade800, Colors.green.shade100);
+    final orange = (Colors.orange.shade900, Colors.orange.shade100);
+    final red = (Colors.red.shade800, Colors.red.shade100);
+    // Spaces occupied out of 200, and what is expected for the spaces left.
+    final cases = {
+      0: ('Available', green), // 200 free
+      99: ('Available', green), // 101 free
+      100: ('Filling Up', orange), // 100 free: exactly half
+      180: ('Filling Up', orange), // 20 free: exactly 10%
+      181: ('Almost Full', red), // 19 free
+      199: ('Almost Full', red), // 1 free
+      200: ('Full', red), // none free
+    };
+
+    for (final MapEntry(key: occupied, value: (label, (accent, tint))) in cases.entries) {
+      await tester.pumpWidget(const SizedBox());
+      await _pumpScreen(tester, [
+        _facility('1', 'Hornsby', 'Hornsby', '200', '$occupied'),
+      ]);
+      final reason = '${200 - occupied} free';
+
+      final count = tester.widget<Text>(find.text('${200 - occupied}'));
+      expect(count.style?.color, accent, reason: reason);
+      final bar = tester.widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator));
+      expect(bar.color, accent, reason: reason);
+      final chip = tester.widget<Container>(
+        find.ancestor(of: find.text(label), matching: find.byType(Container)).first,
+      );
+      expect((chip.decoration! as BoxDecoration).color, tint, reason: reason);
+    }
+  });
+
+  testWidgets('search box suggests suburbs and tidies up the typed text', (tester) async {
+    await _pumpScreen(tester, [
+      _facility('1', 'Seven Hills', 'Seven Hills', '100', '1'),
+      _facility('2', 'Hornsby', 'Hornsby', '100', '2'),
+      _facility('3', 'Schofields', 'Schofields', '100', '3'),
+    ]);
+
+    const summary = '3 car parks within 20 km of you';
+    final field = find.byType(TextField);
+    String text() => tester.widget<TextField>(field).controller!.text;
+
+    Future<void> type(String value) async {
+      await tester.enterText(field, value);
       await tester.pumpAndSettle();
     }
 
-    // Multi car park suburb keeps the Car park column.
-    await pick('Tallawong');
-    expect(find.text('Car park'), findsOneWidget);
+    // Tapping the empty box offers every suburb.
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    expect(_suggestion('Hornsby'), findsOneWidget);
+    expect(_suggestion('Schofields'), findsOneWidget);
+    expect(_suggestion('Seven Hills'), findsOneWidget);
+
+    // Start-of-name matches come before later-word matches; case is ignored.
+    await type('H');
+    expect(_suggestion('Schofields'), findsNothing);
+    expect(
+      tester.getTopLeft(_suggestion('Hornsby')).dy,
+      lessThan(tester.getTopLeft(_suggestion('Seven Hills')).dy),
+    );
+
+    await type('zzz');
+    expect(_suggestionList, findsNothing);
+
+    // Submitting picks the first suggestion.
+    await type('sev');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(text(), 'Seven Hills');
+    expect(_suggestionList, findsNothing);
+    expect(find.text('99'), findsOneWidget);
+    expect(find.text('98'), findsNothing);
+
+    Future<void> tapField() async {
+      await tester.tap(field);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> tapOutside() async {
+      await tester.tapAt(const Offset(10, 590));
+      await tester.pumpAndSettle();
+    }
+
+    // Tapping the box again empties it and offers every suburb.
+    await tapField();
+    expect(text(), isEmpty);
+    expect(_suggestion('Hornsby'), findsOneWidget);
+    expect(_suggestion('Schofields'), findsOneWidget);
+    expect(find.text('98'), findsNothing);
+
+    // The suburb already shown can be picked again.
+    await tester.tap(_suggestion('Seven Hills'));
+    await tester.pumpAndSettle();
+    expect(text(), 'Seven Hills');
+    expect(_suggestionList, findsNothing);
+
+    // Leaving a half-typed search restores the suburb being shown.
+    await tapField();
+    await type('Hor');
+    await tapOutside();
+    expect(text(), 'Seven Hills');
+    expect(_suggestionList, findsNothing);
+
+    // So does submitting a search with no matches.
+    await tapField();
+    await type('zzz');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(text(), 'Seven Hills');
+
+    // Clearing shows all suburbs again, even from an emptied box.
+    await tapField();
+    await tester.tap(find.byTooltip('Clear search'));
+    await tester.pumpAndSettle();
+    expect(text(), isEmpty);
+    expect(find.text('98'), findsOneWidget);
+    expect(find.text(summary), findsOneWidget);
+
+    // So does erasing the text by hand, and a suburb can be picked again.
+    await type('Seven');
+    await tester.tap(_suggestion('Seven Hills'));
+    await tester.pumpAndSettle();
+    expect(find.text('98'), findsNothing);
+    await tapField();
+    await type('H');
+    await type('');
+    expect(find.text(summary), findsOneWidget);
+  });
+
+  testWidgets('searching filters the cards', (tester) async {
+    await _pumpScreen(tester, [
+      _facility('1', 'Tallawong P1', 'Tallawong', '121', '21'),
+      _facility('2', 'Tallawong P2', 'Tallawong', '455', '30'),
+      _facility('3', 'Hornsby', 'Hornsby', '145', '145'),
+    ]);
+
+    expect(find.byType(Card), findsNWidgets(3));
     expect(find.text('Tallawong P1'), findsOneWidget);
+    expect(find.text('Tallawong P2'), findsOneWidget);
+    expect(find.text('Hornsby'), findsOneWidget);
+
+    await _pick(tester, 'Tallawong');
+    expect(find.byType(Card), findsNWidgets(2));
     expect(find.text('Hornsby'), findsNothing);
     expect(find.textContaining('km (straight-line)'), findsOneWidget);
 
-    // Single car park suburb hides it.
-    await pick('Hornsby');
-    expect(find.text('Car park'), findsNothing);
+    await _pick(tester, 'Hornsby');
+    expect(find.byType(Card), findsOneWidget);
     expect(find.text('Full'), findsOneWidget);
     // Travel-time estimate is disabled for now.
     expect(find.textContaining('min'), findsNothing);
+  });
+
+  testWidgets('a card shows the spaces, status and age of the reading', (tester) async {
+    await _pumpScreen(tester, [
+      _facility('1', 'Hills Showground', 'Castle Hill', '100', '95'),
+    ]);
+
+    expect(find.text('Hills Showground'), findsOneWidget);
+    expect(find.text('Castle Hill'), findsOneWidget);
+    expect(find.text('5'), findsOneWidget);
+    expect(find.text('of 100 free'), findsOneWidget);
+    expect(find.text('Almost Full'), findsOneWidget);
+    expect(find.byIcon(Icons.warning_rounded), findsOneWidget);
+    expect(find.text('Updated Nov 25, 11:08 AM'), findsOneWidget);
+    expect(
+      tester.widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator)).value,
+      closeTo(0.95, 0.001),
+    );
+    expect(
+      find.bySemanticsLabel(RegExp(
+        'Hills Showground, Castle Hill, 5 of 100 spaces available, '
+        'Almost Full, Updated Nov 25, 11:08 AM',
+      )),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a reading from today shows the time only', (tester) async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day, 18, 6);
+    await _pumpScreen(tester, [
+      _facility('1', 'Hornsby', 'Hornsby', '100', '1')
+        ..['MessageDate'] = today.toIso8601String(),
+    ]);
+
+    expect(find.text('Updated 6:06 PM'), findsOneWidget);
+  });
+
+  testWidgets('cards fit a narrow screen with large text', (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+
+    await _pumpScreen(tester, [
+      _facility('1', 'Campbelltown Farrow Rd (north)', 'Campbelltown', '1684', '1'),
+    ]);
+
+    expect(find.text('Campbelltown Farrow Rd (north)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('shows car parks within 20 km, but searches every suburb', (tester) async {
+    await _pumpScreen(tester, [
+      // 0.17 degrees of latitude is about 18.9 km; 0.19 is about 21.1 km.
+      _facility('1', 'Inside', 'Inside', '100', '1', latitude: '-33.63', longitude: '151.0'),
+      _facility('2', 'Outside', 'Outside', '100', '1', latitude: '-33.61', longitude: '151.0'),
+      _facility('3', 'Nowhere', 'Nowhere', '100', '1', latitude: '', longitude: ''),
+    ]);
+    const summary = '1 car park within 20 km of you';
+
+    expect(find.byType(Card), findsOneWidget);
+    expect(find.widgetWithText(Card, 'Inside'), findsOneWidget);
+    expect(find.text(summary), findsOneWidget);
+
+    await tester.tap(find.byType(TextField));
+    await tester.pumpAndSettle();
+    expect(_suggestion('Inside'), findsOneWidget);
+    expect(_suggestion('Outside'), findsOneWidget);
+    expect(_suggestion('Nowhere'), findsOneWidget);
+
+    await _pick(tester, 'Outside');
+    expect(find.byType(Card), findsOneWidget);
+    expect(find.widgetWithText(Card, 'Outside'), findsOneWidget);
+    expect(find.textContaining('21.2 km'), findsOneWidget);
+
+    await _pick(tester, 'Nowhere');
+    expect(find.widgetWithText(Card, 'Nowhere'), findsOneWidget);
+    expect(find.text('No coordinates available for Nowhere.'), findsOneWidget);
+
+    // Clearing the search goes back to the nearby car parks.
+    await tester.tap(find.byTooltip('Clear search'));
+    await tester.pumpAndSettle();
+    expect(find.byType(Card), findsOneWidget);
+    expect(find.widgetWithText(Card, 'Inside'), findsOneWidget);
+    expect(find.text(summary), findsOneWidget);
+  });
+
+  testWidgets('can still search when no car park is within 20 km', (tester) async {
+    await _pumpScreen(tester, [
+      _facility('1', 'Kiama', 'Kiama', '42', '6', latitude: '-34.67', longitude: '150.85'),
+    ]);
+
+    expect(find.textContaining('No car parks within 20 km of you.'), findsOneWidget);
+    expect(find.byType(Card), findsNothing);
+
+    await _pick(tester, 'Kiama');
+    expect(find.byType(Card), findsOneWidget);
+    expect(find.textContaining('km (straight-line)'), findsOneWidget);
+  });
+
+  testWidgets('search finds car park names as well as suburbs', (tester) async {
+    await _pumpScreen(tester, [
+      _facility('1', 'Hills Showground', 'Castle Hill', '100', '1'),
+      _facility('2', 'Penrith (at-grade)', 'Penrith', '100', '2'),
+      _facility('3', 'Penrith (multi-level)', 'Penrith', '100', '3'),
+      _facility('4', 'Hornsby', 'Hornsby', '100', '4'),
+    ]);
+    final field = find.byType(TextField);
+
+    Future<void> search(String typed, String suggestion) async {
+      await tester.tap(field);
+      await tester.enterText(field, typed);
+      await tester.pumpAndSettle();
+      await tester.tap(_suggestion(suggestion));
+      await tester.pumpAndSettle();
+    }
+
+    await search('showg', 'Hills Showground');
+    expect(find.byType(Card), findsOneWidget);
+    expect(find.widgetWithText(Card, 'Hills Showground'), findsOneWidget);
+    expect(find.textContaining('km (straight-line)'), findsOneWidget);
+
+    await search('castle', 'Castle Hill');
+    expect(find.widgetWithText(Card, 'Hills Showground'), findsOneWidget);
+
+    // A word in brackets can be searched, and picks out one car park.
+    await search('multi', 'Penrith (multi-level)');
+    expect(find.byType(Card), findsOneWidget);
+    expect(find.text('97'), findsOneWidget);
+
+    // The suburb still finds all of its car parks.
+    await search('Penr', 'Penrith');
+    expect(find.byType(Card), findsNWidgets(2));
+
+    // A name shared by a suburb and its car park is offered once.
+    await tester.tap(field);
+    await tester.enterText(field, 'Horn');
+    await tester.pumpAndSettle();
+    expect(_suggestion('Hornsby'), findsOneWidget);
+  });
+
+  testWidgets('search works without a location, which can be retried', (tester) async {
+    final location = _FakeLocation()
+      ..error = LocationException('Location permission was denied.');
+    await _pumpScreen(
+      tester,
+      [
+        _facility('1', 'Hornsby', 'Hornsby', '100', '1'),
+        _facility('2', 'Hills Showground', 'Castle Hill', '100', '2'),
+      ],
+      location: location,
+    );
+    const summary = 'Location permission was denied. '
+        'Search for a suburb or car park to see availability.';
+
+    expect(find.text(summary), findsOneWidget);
+    expect(find.byType(Card), findsNothing);
+
+    await _pick(tester, 'Hills Showground');
+    expect(find.byType(Card), findsOneWidget);
+    expect(find.text('98'), findsOneWidget);
+    expect(
+      find.text('Distance unavailable. Location permission was denied.'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byTooltip('Clear search'));
+    await tester.pumpAndSettle();
+    expect(find.text(summary), findsOneWidget);
+    // Close the suggestions, which cover the button.
+    await tester.tapAt(const Offset(10, 590));
+    await tester.pumpAndSettle();
+
+    location.error = null;
+    await tester.tap(find.text('Try location again'));
+    await tester.pumpAndSettle();
+    expect(find.byType(Card), findsNWidgets(2));
+    expect(find.text('Try location again'), findsNothing);
+  });
+
+  testWidgets('an unexpected location failure still allows searching', (tester) async {
+    await _pumpScreen(
+      tester,
+      [_facility('1', 'Hornsby', 'Hornsby', '100', '1')],
+      location: _BrokenLocation(),
+    );
+
+    expect(find.textContaining('Could not find your location.'), findsOneWidget);
+    await _pick(tester, 'Hornsby');
+    expect(find.byType(Card), findsOneWidget);
+  });
+
+  testWidgets('typing carries on undisturbed while the location arrives', (tester) async {
+    final location = _SlowLocation();
+    await _pumpScreen(
+      tester,
+      [
+        _facility('1', 'Hornsby', 'Hornsby', '100', '1'),
+        _facility('2', 'Kiama', 'Kiama', '42', '6', latitude: '-34.67', longitude: '150.85'),
+      ],
+      location: location,
+      settle: false,
+    );
+    const progress = 'Finding your location… You can search while you wait.';
+    final field = find.byType(TextField);
+
+    expect(find.text(progress), findsOneWidget);
+    expect(find.byType(Card), findsNothing);
+
+    await tester.tap(field);
+    await tester.enterText(field, 'Ki');
+    await _pumpFrames(tester);
+    expect(_suggestion('Kiama'), findsOneWidget);
+
+    await location.succeed(tester);
+    final box = tester.widget<TextField>(field);
+    expect(box.controller!.text, 'Ki');
+    expect(box.focusNode!.hasFocus, isTrue);
+    expect(_suggestion('Kiama'), findsOneWidget);
+    expect(find.text(progress), findsNothing);
+    expect(find.widgetWithText(Card, 'Hornsby'), findsOneWidget);
+  });
+
+  testWidgets('a result picked early gains its distance later', (tester) async {
+    final location = _SlowLocation();
+    await _pumpScreen(
+      tester,
+      [_facility('1', 'Hornsby', 'Hornsby', '100', '1')],
+      location: location,
+      settle: false,
+    );
+
+    await tester.tap(find.byType(TextField));
+    await tester.enterText(find.byType(TextField), 'Hor');
+    await _pumpFrames(tester);
+    await tester.tap(_suggestion('Hornsby'));
+    await _pumpFrames(tester);
+    expect(find.widgetWithText(Card, 'Hornsby'), findsOneWidget);
+    expect(find.text('Finding your location…'), findsOneWidget);
+    expect(find.textContaining('Distance unavailable'), findsNothing);
+
+    // Refreshing meanwhile does not ask for the location a second time.
+    await tester.tap(find.byTooltip('Refresh'));
+    await _pumpFrames(tester);
+    expect(location.requests, 1);
+
+    await location.succeed(tester);
+    expect(find.text('14.5 km (straight-line)'), findsOneWidget);
+    expect(find.widgetWithText(Card, 'Hornsby'), findsOneWidget);
+  });
+
+  testWidgets('retrying the location leaves the car parks on screen', (tester) async {
+    final location = _SlowLocation();
+    await _pumpScreen(
+      tester,
+      [_facility('1', 'Hornsby', 'Hornsby', '100', '1')],
+      location: location,
+      settle: false,
+    );
+    await location.fail(tester);
+
+    await tester.tap(find.text('Try location again'));
+    await _pumpFrames(tester);
+    expect(location.requests, 2);
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.textContaining('Finding your location'), findsOneWidget);
+
+    await location.succeed(tester);
+    expect(find.widgetWithText(Card, 'Hornsby'), findsOneWidget);
+  });
+
+  testWidgets('the location can be retried during a search', (tester) async {
+    final location = _FakeLocation()
+      ..error = LocationException('Could not find your location.');
+    await _pumpScreen(
+      tester,
+      [_facility('1', 'Hornsby', 'Hornsby', '100', '1')],
+      location: location,
+    );
+    await _pick(tester, 'Hornsby');
+    final retry = find.text('Try location again');
+    expect(find.textContaining('Distance unavailable'), findsOneWidget);
+
+    location.error = null;
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(find.text('14.5 km (straight-line)'), findsOneWidget);
+    expect(retry, findsNothing);
+
+    // It is offered beside an out-of-date distance too.
+    location.error = LocationException('Location services are turned off.');
+    await tester.tap(find.byTooltip('Refresh'));
+    await tester.pumpAndSettle();
+    expect(find.text('14.5 km (straight-line)'), findsOneWidget);
+    expect(retry, findsOneWidget);
+  });
+
+  testWidgets('picking a search measures from where the user is now', (tester) async {
+    final location = _FakeLocation();
+    await _pumpScreen(
+      tester,
+      [_facility('1', 'Hornsby', 'Hornsby', '100', '1')],
+      location: location,
+    );
+
+    location.position = (lat: -33.75, lng: 150.95);
+    await _pick(tester, 'Hornsby');
+
+    expect(find.text('7.2 km (straight-line)'), findsOneWidget);
+    // Only the launch may prompt.
+    expect(location.prompts, [true, false]);
+  });
+
+  testWidgets('returning to the app updates the location without a prompt', (tester) async {
+    final location = _FakeLocation()
+      ..error = LocationException('Location permission was denied.');
+    await _pumpScreen(
+      tester,
+      [_facility('1', 'Hornsby', 'Hornsby', '100', '1')],
+      location: location,
+    );
+
+    Future<void> go(List<AppLifecycleState> states) async {
+      for (final state in states) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pumpAndSettle();
+    }
+
+    // A permission prompt only makes the app inactive: no new request.
+    await go([AppLifecycleState.inactive, AppLifecycleState.resumed]);
+    expect(location.prompts, [true]);
+
+    // Back from the phone settings, where permission was granted.
+    location.error = null;
+    await go([
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]);
+    expect(location.prompts, [true, false]);
+    expect(find.byType(Card), findsOneWidget);
+    expect(find.text('Try location again'), findsNothing);
+  });
+
+  for (final (name, size, textScale, keyboard) in [
+    ('landscape with the keyboard', const Size(800, 360), 1.0, 200.0),
+    ('a small screen, large text and the keyboard', const Size(320, 640), 2.0, 280.0),
+    ('landscape with large text', const Size(800, 360), 2.0, 0.0),
+  ]) {
+    testWidgets('fits $name', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = textScale;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+      // The longest messages come with a failed location.
+      final location = _FakeLocation()
+        ..error = LocationException(
+          'Location permission is blocked. Enable it in the phone settings.',
+        );
+      await _pumpScreen(
+        tester,
+        [_facility('1', 'Hornsby', 'Hornsby', '100', '1')],
+        location: location,
+      );
+
+      await tester.tap(find.byType(TextField));
+      tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Hor');
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.byType(TextField), findsOneWidget);
+      expect(_suggestion('Hornsby'), findsOneWidget);
+    });
+  }
+
+  testWidgets('the distance fits a narrow screen with large text', (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    await _pumpScreen(tester, [_facility('1', 'Hornsby', 'Hornsby', '100', '1')]);
+
+    await _pick(tester, 'Hornsby');
+
+    expect(find.text('14.5 km (straight-line)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a car park without occupancy data is not shown as free', (tester) async {
+    await _pumpScreen(tester, [
+      _facility('1', 'Hornsby', 'Hornsby', '200', '0')..remove('occupancy'),
+    ]);
+
+    expect(find.text('No Data'), findsOneWidget);
+    expect(find.text('–'), findsOneWidget);
+    expect(find.text('200 spaces'), findsOneWidget);
+    expect(find.text('Available'), findsNothing);
+    expect(
+      tester.widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator)).value,
+      0,
+    );
+    expect(
+      find.bySemanticsLabel(RegExp('Hornsby, 200 spaces, availability unknown, No Data')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('refreshing follows the user to a new location', (tester) async {
+    final location = _FakeLocation();
+    await _pumpScreen(
+      tester,
+      [
+        _facility('1', 'Hornsby', 'Hornsby', '100', '1'),
+        _facility('2', 'Kiama', 'Kiama', '42', '6', latitude: '-34.67', longitude: '150.85'),
+      ],
+      location: location,
+    );
+
+    await _pick(tester, 'Hornsby');
+    expect(find.textContaining('14.5 km'), findsOneWidget);
+
+    Future<void> refresh() async {
+      await tester.tap(find.byTooltip('Refresh'));
+      await tester.pumpAndSettle();
+    }
+
+    // A small move keeps the suburb and updates its distance.
+    location.position = (lat: -33.75, lng: 150.95);
+    await refresh();
+    expect(find.textContaining('7.2 km'), findsOneWidget);
+
+    // Moving far away keeps the searched suburb.
+    location.position = (lat: -34.68, lng: 150.85);
+    await refresh();
+    expect(find.widgetWithText(Card, 'Hornsby'), findsOneWidget);
+    expect(find.text('Kiama'), findsNothing);
+    expect(find.textContaining('109.2 km'), findsOneWidget);
+
+    // The nearby list follows the new location too.
+    await tester.tap(find.byTooltip('Clear search'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(Card, 'Kiama'), findsOneWidget);
+    expect(find.widgetWithText(Card, 'Hornsby'), findsNothing);
+    expect(find.text('1 car park within 20 km of you'), findsOneWidget);
+
+    // A failed pull to refresh keeps what the last position showed.
+    location.error = LocationException('Location services are turned off.');
+    await tester.fling(find.byType(Card), const Offset(0, 400), 1000);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(Card, 'Kiama'), findsOneWidget);
+    expect(
+      find.text('Location services are turned off. '
+          '1 car park within 20 km of your last known location'),
+      findsOneWidget,
+    );
+    expect(find.text('Try location again'), findsOneWidget);
+
+    await _pick(tester, 'Kiama');
+    expect(find.textContaining('km (straight-line)'), findsOneWidget);
+    expect(
+      find.text('Location services are turned off. '
+          'Distance is from your last known location.'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
   });
 }
