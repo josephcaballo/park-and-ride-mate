@@ -137,6 +137,12 @@ void main() {
     expect(make('100', '95').availability, Availability.almostFull);
     expect(make('100', '100').availability, Availability.full);
     expect(make('100', '130').available, 0);
+
+    for (final unreadable in ['', 'null', 'n/a']) {
+      expect(make('100', unreadable).available, isNull);
+      expect(make('100', unreadable).availability, Availability.unknown);
+      expect(make('100', unreadable).spaceLevel, SpaceLevel.unknown);
+    }
   });
 
   testWidgets('cards run from nearest to farthest, also after moving', (tester) async {
@@ -727,6 +733,25 @@ void main() {
 
     expect(find.text('14.5 km (straight-line)'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a car park without occupancy data is not shown as free', (tester) async {
+    await _pumpScreen(tester, [
+      _facility('1', 'Hornsby', 'Hornsby', '200', '0')..remove('occupancy'),
+    ]);
+
+    expect(find.text('No Data'), findsOneWidget);
+    expect(find.text('–'), findsOneWidget);
+    expect(find.text('200 spaces'), findsOneWidget);
+    expect(find.text('Available'), findsNothing);
+    expect(
+      tester.widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator)).value,
+      0,
+    );
+    expect(
+      find.bySemanticsLabel(RegExp('Hornsby, 200 spaces, availability unknown, No Data')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('refreshing follows the user to a new location', (tester) async {

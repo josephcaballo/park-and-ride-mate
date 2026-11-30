@@ -626,6 +626,11 @@ class _CarParkCard extends StatelessWidget {
           Colors.red.shade900,
           Colors.red.shade100,
         ),
+      SpaceLevel.unknown => (
+          Colors.grey.shade700,
+          Colors.grey.shade900,
+          Colors.grey.shade300,
+        ),
     };
     // The red band tells a full car park apart from an almost full one.
     final (label, icon) = switch (c.spaceLevel) {
@@ -633,10 +638,12 @@ class _CarParkCard extends StatelessWidget {
       SpaceLevel.limited => ('Filling Up', Icons.timelapse),
       SpaceLevel.scarce when c.availability == Availability.full => ('Full', Icons.cancel),
       SpaceLevel.scarce => ('Almost Full', Icons.warning_rounded),
+      SpaceLevel.unknown => ('No Data', Icons.help),
     };
     // Names such as "Hills Showground" do not say which suburb they are in.
     final suburb = c.name.contains(c.suburb) ? null : c.suburb;
     final updated = _updated(context, c.messageDate);
+    final available = c.available;
     // With large text there is no room for the count beside the name.
     final stacked = MediaQuery.textScalerOf(context).scale(10) > 13;
     final details = Column(
@@ -657,13 +664,16 @@ class _CarParkCard extends StatelessWidget {
           crossAxisAlignment: alignment,
           children: [
             Text(
-              '${c.available}',
+              available == null ? '–' : '$available',
               style: text.headlineLarge?.copyWith(
                 color: accent,
                 fontWeight: FontWeight.w700,
               ),
             ),
-            Text('of ${c.spots} free', style: text.bodySmall),
+            Text(
+              available == null ? '${c.spots} spaces' : 'of ${c.spots} free',
+              style: text.bodySmall,
+            ),
           ],
         );
 
@@ -674,7 +684,9 @@ class _CarParkCard extends StatelessWidget {
         label: [
           c.name,
           ?suburb,
-          '${c.available} of ${c.spots} spaces available',
+          available == null
+              ? '${c.spots} spaces, availability unknown'
+              : '$available of ${c.spots} spaces available',
           label,
           ?updated,
         ].join(', '),
@@ -700,7 +712,8 @@ class _CarParkCard extends StatelessWidget {
               const SizedBox(height: 12),
               // How full the car park is.
               LinearProgressIndicator(
-                value: 1 - c.available / c.spots,
+                // Empty, not animating, when there is nothing to show.
+                value: available == null ? 0 : 1 - available / c.spots,
                 minHeight: 6,
                 borderRadius: BorderRadius.circular(3),
                 color: accent,
