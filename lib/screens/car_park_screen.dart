@@ -35,8 +35,8 @@ class _CarParkScreenState extends State<CarParkScreen> {
   /// The car parks last fetched.
   List<CarPark> _carParks = const [];
 
-  /// The user's last known position. It is null until first found, or if the
-  /// latest attempt failed, in which case [_locationError] says why.
+  /// The user's last known position, or null if it has never been found.
+  /// [_locationError] says why the latest attempt failed, if it did.
   LatLng? _origin;
   String? _locationError;
 
@@ -90,7 +90,8 @@ class _CarParkScreenState extends State<CarParkScreen> {
     if (!mounted) return;
     setState(() {
       _locating = false;
-      _origin = located.origin;
+      // A failed attempt leaves the last known position in use.
+      _origin = located.origin ?? _origin;
       _locationError = located.error;
       _measure();
     });
@@ -250,15 +251,21 @@ class _CarParkScreenState extends State<CarParkScreen> {
         : search == null
             ? 'Finding your location… You can search while you wait.'
             : 'Finding your location…';
+    // Set when the latest attempt failed but an earlier position is in use.
+    final stale = _origin != null && _locationError != null;
+    final from = stale ? 'your last known location' : 'you';
+    final nearby = switch (visible.length) {
+      0 => 'No car parks within $_radiusKm km of $from. '
+          'Search for a suburb or car park to see others.',
+      1 => '1 car park within $_radiusKm km of $from',
+      final count => '$count car parks within $_radiusKm km of $from',
+    };
     // Only shown while nothing is searched for.
     final summary = _origin == null
         ? '$_locationError Search for a suburb or car park to see availability.'
-        : switch (visible.length) {
-            0 => 'No car parks within $_radiusKm km of you. '
-                'Search for a suburb or car park to see others.',
-            1 => '1 car park within $_radiusKm km of you',
-            final count => '$count car parks within $_radiusKm km of you',
-          };
+        : stale
+            ? '$_locationError $nearby'
+            : nearby;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -276,8 +283,9 @@ class _CarParkScreenState extends State<CarParkScreen> {
           progress: progress,
           travel: _travel,
           summary: summary,
+          note: stale ? '$_locationError Distance is from your last known location.' : null,
           // Only the location is retried, so the search box stays in place.
-          onRetry: _origin == null ? () => setState(() { _updateLocation(); }) : null,
+          onRetry: _locationError != null ? () => setState(() { _updateLocation(); }) : null,
         ),
         Expanded(
           child: RefreshIndicator(
@@ -447,6 +455,7 @@ class _TravelInfo extends StatelessWidget {
     required this.progress,
     required this.travel,
     required this.summary,
+    this.note,
     this.onRetry,
   });
 
@@ -458,6 +467,9 @@ class _TravelInfo extends StatelessWidget {
 
   /// Shown when there is no [travel].
   final String summary;
+
+  /// A caveat shown below the distance.
+  final String? note;
 
   /// If given, offers to try again below the [summary].
   final VoidCallback? onRetry;
@@ -521,6 +533,7 @@ class _TravelInfo extends StatelessWidget {
               Text('${_distance(t.meters)} (straight-line)', style: style),
               // Text('${_distance(t.meters)}  ·  ~${_duration(t.seconds)}', style: style),
             ]),
+            if (note case final note?) Text(note, style: style),
             // if (!t.isRoute)
             //   Text(
             //     'Straight-line estimate at 40 km/h (route unavailable).',

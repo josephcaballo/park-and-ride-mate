@@ -637,12 +637,25 @@ void main() {
     expect(find.widgetWithText(Card, 'Hornsby'), findsNothing);
     expect(find.text('1 car park within 20 km of you'), findsOneWidget);
 
-    // Pull to refresh also notices that the location has been lost.
+    // A failed pull to refresh keeps what the last position showed.
     location.error = LocationException('Location services are turned off.');
     await tester.fling(find.byType(Card), const Offset(0, 400), 1000);
     await tester.pumpAndSettle();
-    expect(find.textContaining('Location services are turned off.'), findsOneWidget);
-    expect(find.byType(Card), findsNothing);
+    expect(find.widgetWithText(Card, 'Kiama'), findsOneWidget);
+    expect(
+      find.text('Location services are turned off. '
+          '1 car park within 20 km of your last known location'),
+      findsOneWidget,
+    );
+    expect(find.text('Try location again'), findsOneWidget);
+
+    await _pick(tester, 'Kiama');
+    expect(find.textContaining('km (straight-line)'), findsOneWidget);
+    expect(
+      find.text('Location services are turned off. '
+          'Distance is from your last known location.'),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 }
