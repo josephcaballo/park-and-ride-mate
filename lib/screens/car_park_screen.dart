@@ -32,20 +32,29 @@ class _CarParkScreenState extends State<CarParkScreen> {
   String? _search;
   Future<TravelEstimate>? _travel;
 
-  /// Where the user was when the car parks were last loaded. If that could not
-  /// be found, this is null and [_locationError] says why.
+  /// The car parks last fetched.
+  List<CarPark> _carParks = const [];
+
+  /// The user's last known position. It is null until first found, or if the
+  /// latest attempt failed, in which case [_locationError] says why.
   LatLng? _origin;
   String? _locationError;
+
+  /// Whether the position is being looked up.
+  bool _locating = false;
 
   @override
   void initState() {
     super.initState();
+    // Started separately so that searching need not wait for the location.
     _future = _load();
+    _updateLocation();
   }
 
   void _reload() {
     setState(() {
       _future = _load();
+      _updateLocation();
     });
   }
 
@@ -73,48 +82,57 @@ class _CarParkScreenState extends State<CarParkScreen> {
     }
   }
 
-  /// Every car park, nearest to the phone's current location first, or by name
-  /// if the location is unknown.
-  Future<List<CarPark>> _load() async {
-    final locating = _locate();
-    final carParks = await _api.fetchAll();
-    final located = await locating;
-    _origin = located.origin;
-    _locationError = located.error;
-    carParks.sort((a, b) {
-      final byDistance = _metersTo(a).compareTo(_metersTo(b));
-      return byDistance != 0 ? byDistance : a.name.compareTo(b.name);
+  Future<void> _updateLocation() async {
+    // One request at a time: a second permission request would fail.
+    if (_locating) return;
+    _locating = true;
+    final located = await _locate();
+    if (!mounted) return;
+    setState(() {
+      _locating = false;
+      _origin = located.origin;
+      _locationError = located.error;
+      _measure();
     });
+  }
 
-    // Keep the search, if it still matches, and measure its distance again as
-    // the user may have moved.
+  /// Every car park, whether or not the location is known yet.
+  Future<List<CarPark>> _load() async {
+    final carParks = await _api.fetchAll();
+    _carParks = carParks;
+    // Keep the search only if it still matches.
     final search = _search;
-    if (search != null && carParks.any((c) => _matches(c, search))) {
-      // A failure is shown by _TravelInfo, which listens from the next frame.
-      _travel = _estimateTravel(search, carParks)..ignore();
-    } else {
+    if (search != null && !carParks.any((c) => _matches(c, search))) {
       _search = null;
-      _travel = null;
     }
+    _measure();
     return carParks;
   }
 
-  void _select(String? search, List<CarPark> carParks) {
+  /// Measures the distance to the car parks searched for, once that is possible.
+  void _measure() {
+    final search = _search;
+    final waiting = _origin == null && _locating;
+    // A failure is shown by _TravelInfo, which listens from the next frame.
+    _travel = search == null || waiting ? null : (_estimateTravel(search)..ignore());
+  }
+
+  void _select(String? search) {
     // Re-picking the same search keeps the existing distance.
     if (search == _search) return;
     setState(() {
       _search = search;
-      _travel = search == null ? null : (_estimateTravel(search, carParks)..ignore());
+      _measure();
     });
   }
 
   /// Travel from the user's location to the centre of the car parks found.
-  Future<TravelEstimate> _estimateTravel(String search, List<CarPark> carParks) async {
+  Future<TravelEstimate> _estimateTravel(String search) async {
     final origin = _origin;
     if (origin == null) {
       throw LocationException('Distance unavailable. $_locationError');
     }
-    final points = carParks
+    final points = _carParks
         .where((c) => _matches(c, search) && c.latitude != null && c.longitude != null)
         .toList();
     if (points.isEmpty) {
@@ -214,12 +232,24 @@ class _CarParkScreenState extends State<CarParkScreen> {
     }.toList()
       ..sort();
     final search = _search;
-    // Filtering keeps the order from [_load].
+    // Nearest first, or by name while the location is unknown.
     final visible = carParks
         .where((c) => search == null
             ? _metersTo(c) <= _radiusKm * 1000
             : _matches(c, search))
-        .toList();
+        .toList()
+      ..sort((a, b) {
+        final byDistance = _metersTo(a).compareTo(_metersTo(b));
+        return byDistance != 0 ? byDistance : a.name.compareTo(b.name);
+      });
+    // A refresh carries on with the last position, so only a first or repeated
+    // attempt is announced.
+    final finding = _origin == null && _locating;
+    final progress = !finding
+        ? null
+        : search == null
+            ? 'Finding your location… You can search while you wait.'
+            : 'Finding your location…';
     // Only shown while nothing is searched for.
     final summary = _origin == null
         ? '$_locationError Search for a suburb or car park to see availability.'
@@ -239,13 +269,15 @@ class _CarParkScreenState extends State<CarParkScreen> {
             names: names,
             selected: search,
             hintText: 'Search suburb',
-            onChanged: (value) => _select(value, carParks),
+            onChanged: _select,
           ),
         ),
         _TravelInfo(
+          progress: progress,
           travel: _travel,
           summary: summary,
-          onRetry: _origin == null ? _reload : null,
+          // Only the location is retried, so the search box stays in place.
+          onRetry: _origin == null ? () => setState(() { _updateLocation(); }) : null,
         ),
         Expanded(
           child: RefreshIndicator(
@@ -411,7 +443,15 @@ class _SearchField extends StatelessWidget {
 }
 
 class _TravelInfo extends StatelessWidget {
-  const _TravelInfo({required this.travel, required this.summary, this.onRetry});
+  const _TravelInfo({
+    required this.progress,
+    required this.travel,
+    required this.summary,
+    this.onRetry,
+  });
+
+  /// If given, shown beside a spinner in place of everything else.
+  final String? progress;
 
   /// Distance to the car parks searched for, or null when there is no search.
   final Future<TravelEstimate>? travel;
@@ -439,6 +479,18 @@ class _TravelInfo extends StatelessWidget {
           child: child,
         );
 
+    Widget busy(String message) => wrap(Row(children: [
+          const SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          const SizedBox(width: 12),
+          Expanded(child: Text(message, style: style)),
+        ]));
+
+    if (progress case final progress?) return busy(progress);
+
     if (travel == null) {
       return wrap(Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -454,11 +506,7 @@ class _TravelInfo extends StatelessWidget {
       future: travel,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
-          return wrap(const Row(children: [
-            SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
-            SizedBox(width: 12),
-            Text('Measuring distance…'),
-          ]));
+          return busy('Measuring distance…');
         }
         if (snapshot.hasError) {
           return wrap(Text('${snapshot.error}', style: style));

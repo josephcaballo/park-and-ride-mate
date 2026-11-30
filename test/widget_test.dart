@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -42,6 +43,30 @@ class _FakeLocation extends LocationService {
   }
 }
 
+/// Stays pending until the test completes it.
+class _SlowLocation extends LocationService {
+  var _answer = Completer<LatLng>();
+  int requests = 0;
+
+  @override
+  Future<LatLng> current() {
+    requests++;
+    return _answer.future;
+  }
+
+  Future<void> succeed(WidgetTester tester) async {
+    _answer.complete((lat: -33.8, lng: 151.0));
+    _answer = Completer();
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> fail(WidgetTester tester) async {
+    _answer.completeError(LocationException('Location permission was denied.'));
+    _answer = Completer();
+    await tester.pumpAndSettle();
+  }
+}
+
 class _BrokenLocation extends LocationService {
   @override
   Future<LatLng> current() async => throw StateError('plugin failure');
@@ -63,6 +88,7 @@ Future<void> _pumpScreen(
   WidgetTester tester,
   List<Map<String, dynamic>> facilities, {
   LocationService? location,
+  bool settle = true,
 }) async {
   final client = MockClient((request) async {
     expect(request.url.path, '/v1/carpark/full-list');
@@ -75,7 +101,17 @@ Future<void> _pumpScreen(
       routeService: _FakeRoutes(),
     ),
   ));
-  await tester.pumpAndSettle();
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await _pumpFrames(tester);
+  }
+}
+
+Future<void> _pumpFrames(WidgetTester tester) async {
+  for (var i = 0; i < 5; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
 }
 
 Future<void> _pick(WidgetTester tester, String suburb) async {
@@ -482,6 +518,85 @@ void main() {
     expect(find.textContaining('Could not find your location.'), findsOneWidget);
     await _pick(tester, 'Hornsby');
     expect(find.byType(Card), findsOneWidget);
+  });
+
+  testWidgets('typing carries on undisturbed while the location arrives', (tester) async {
+    final location = _SlowLocation();
+    await _pumpScreen(
+      tester,
+      [
+        _facility('1', 'Hornsby', 'Hornsby', '100', '1'),
+        _facility('2', 'Kiama', 'Kiama', '42', '6', latitude: '-34.67', longitude: '150.85'),
+      ],
+      location: location,
+      settle: false,
+    );
+    const progress = 'Finding your location… You can search while you wait.';
+    final field = find.byType(TextField);
+
+    expect(find.text(progress), findsOneWidget);
+    expect(find.byType(Card), findsNothing);
+
+    await tester.tap(field);
+    await tester.enterText(field, 'Ki');
+    await _pumpFrames(tester);
+    expect(_suggestion('Kiama'), findsOneWidget);
+
+    await location.succeed(tester);
+    final box = tester.widget<TextField>(field);
+    expect(box.controller!.text, 'Ki');
+    expect(box.focusNode!.hasFocus, isTrue);
+    expect(_suggestion('Kiama'), findsOneWidget);
+    expect(find.text(progress), findsNothing);
+    expect(find.widgetWithText(Card, 'Hornsby'), findsOneWidget);
+  });
+
+  testWidgets('a result picked early gains its distance later', (tester) async {
+    final location = _SlowLocation();
+    await _pumpScreen(
+      tester,
+      [_facility('1', 'Hornsby', 'Hornsby', '100', '1')],
+      location: location,
+      settle: false,
+    );
+
+    await tester.tap(find.byType(TextField));
+    await tester.enterText(find.byType(TextField), 'Hor');
+    await _pumpFrames(tester);
+    await tester.tap(_suggestion('Hornsby'));
+    await _pumpFrames(tester);
+    expect(find.widgetWithText(Card, 'Hornsby'), findsOneWidget);
+    expect(find.text('Finding your location…'), findsOneWidget);
+    expect(find.textContaining('Distance unavailable'), findsNothing);
+
+    // Refreshing meanwhile does not ask for the location a second time.
+    await tester.tap(find.byTooltip('Refresh'));
+    await _pumpFrames(tester);
+    expect(location.requests, 1);
+
+    await location.succeed(tester);
+    expect(find.text('14.5 km (straight-line)'), findsOneWidget);
+    expect(find.widgetWithText(Card, 'Hornsby'), findsOneWidget);
+  });
+
+  testWidgets('retrying the location leaves the car parks on screen', (tester) async {
+    final location = _SlowLocation();
+    await _pumpScreen(
+      tester,
+      [_facility('1', 'Hornsby', 'Hornsby', '100', '1')],
+      location: location,
+      settle: false,
+    );
+    await location.fail(tester);
+
+    await tester.tap(find.text('Try location again'));
+    await _pumpFrames(tester);
+    expect(location.requests, 2);
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.textContaining('Finding your location'), findsOneWidget);
+
+    await location.succeed(tester);
+    expect(find.widgetWithText(Card, 'Hornsby'), findsOneWidget);
   });
 
   testWidgets('refreshing follows the user to a new location', (tester) async {
