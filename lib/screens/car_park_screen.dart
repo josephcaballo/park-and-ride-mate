@@ -175,19 +175,11 @@ class _CarParkScreenState extends State<CarParkScreen> {
       children: [
         Padding(
           padding: const EdgeInsets.all(16),
-          child: DropdownButtonFormField<String>(
-            initialValue: selected,
-            decoration: const InputDecoration(
-              labelText: 'Suburb',
-              border: OutlineInputBorder(),
-            ),
-            items: [
-              for (final s in [_allSuburbs, ...suburbs])
-                DropdownMenuItem(value: s, child: Text(s)),
-            ],
-            onChanged: (value) {
-              if (value != null) _selectSuburb(value, carParks);
-            },
+          child: _SuburbSearchField(
+            suburbs: suburbs,
+            selected: selected == _allSuburbs ? null : selected,
+            hintText: _allSuburbs,
+            onChanged: (suburb) => _selectSuburb(suburb ?? _allSuburbs, carParks),
           ),
         ),
         _TravelInfo(travel: _travel),
@@ -247,6 +239,110 @@ class _ParkAndRideLogo extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Search box that suggests suburbs matching the letters typed.
+class _SuburbSearchField extends StatelessWidget {
+  const _SuburbSearchField({
+    required this.suburbs,
+    required this.selected,
+    required this.hintText,
+    required this.onChanged,
+  });
+
+  /// Every searchable suburb, in display order.
+  final List<String> suburbs;
+
+  /// The suburb being shown, or null when all suburbs are.
+  final String? selected;
+
+  final String hintText;
+
+  /// Called with the picked suburb, or null when the search is cleared.
+  final ValueChanged<String?> onChanged;
+
+  /// Suburbs starting with [text], followed by those with a later word that
+  /// does (so "hills" finds "Seven Hills"). Ignores case.
+  Iterable<String> _suggestions(String text) {
+    final query = text.trim().toLowerCase();
+    if (query.isEmpty) return suburbs;
+    final first = <String>[];
+    final later = <String>[];
+    for (final suburb in suburbs) {
+      final name = suburb.toLowerCase();
+      if (name.startsWith(query)) {
+        first.add(suburb);
+      } else if (name.contains(' $query')) {
+        later.add(suburb);
+      }
+    }
+    return [...first, ...later];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Autocomplete<String>(
+      initialValue: TextEditingValue(text: selected ?? ''),
+      optionsMaxHeight: 300,
+      optionsBuilder: (value) => _suggestions(value.text),
+      onSelected: (suburb) {
+        // Close the keyboard so the results are visible.
+        FocusManager.instance.primaryFocus?.unfocus();
+        onChanged(suburb);
+      },
+      fieldViewBuilder: (context, controller, focusNode, onFieldSubmitted) {
+        // Puts the box back in step with the results being shown.
+        void restore() => controller.text = selected ?? '';
+
+        return TextField(
+          controller: controller,
+          focusNode: focusNode,
+          textInputAction: TextInputAction.search,
+          autocorrect: false,
+          decoration: InputDecoration(
+            labelText: 'Suburb',
+            hintText: selected ?? hintText,
+            floatingLabelBehavior: FloatingLabelBehavior.always,
+            border: const OutlineInputBorder(),
+            prefixIcon: const Icon(Icons.search),
+            suffixIcon: ValueListenableBuilder<TextEditingValue>(
+              valueListenable: controller,
+              builder: (context, value, _) => value.text.isEmpty && selected == null
+                  ? const SizedBox.shrink()
+                  : IconButton(
+                      tooltip: 'Clear search',
+                      icon: const Icon(Icons.clear),
+                      onPressed: () {
+                        controller.clear();
+                        focusNode.requestFocus();
+                        onChanged(null);
+                      },
+                    ),
+            ),
+          ),
+          // Empty the box for a new search, which also offers every suburb.
+          onTap: () {
+            if (controller.text == selected) controller.clear();
+          },
+          onChanged: (text) {
+            if (text.trim().isEmpty) onChanged(null);
+          },
+          // Picks the highlighted (by default the first) suggestion.
+          onSubmitted: (text) {
+            if (text.trim().isEmpty || _suggestions(text).isEmpty) {
+              restore();
+            } else {
+              onFieldSubmitted();
+            }
+          },
+          onTapOutside: (_) {
+            restore();
+            focusNode.unfocus();
+          },
+        );
+      },
     );
   }
 }

@@ -43,7 +43,121 @@ void main() {
     expect(make('100', '130').available, 0);
   });
 
-  testWidgets('dropdown filters the table and labels multi car park suburbs', (tester) async {
+  testWidgets('search box suggests suburbs and tidies up the typed text', (tester) async {
+    final client = MockClient((request) async {
+      return http.Response(
+        jsonEncode([
+          _facility('1', 'Seven Hills', 'Seven Hills', '100', '1'),
+          _facility('2', 'Hornsby', 'Hornsby', '100', '2'),
+          _facility('3', 'Schofields', 'Schofields', '100', '3'),
+        ]),
+        200,
+      );
+    });
+
+    await tester.pumpWidget(MaterialApp(
+      home: CarParkScreen(
+        api: CarParkApi(client: client, apiKey: 'test'),
+        locationService: _FakeLocation(),
+        routeService: _FakeRoutes(),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    final field = find.byType(TextField);
+    String text() => tester.widget<TextField>(field).controller!.text;
+    Finder suggestion(String suburb) =>
+        find.descendant(of: find.byType(ListView), matching: find.text(suburb));
+
+    Future<void> type(String value) async {
+      await tester.enterText(field, value);
+      await tester.pumpAndSettle();
+    }
+
+    // Tapping the empty box offers every suburb.
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    expect(suggestion('Hornsby'), findsOneWidget);
+    expect(suggestion('Schofields'), findsOneWidget);
+    expect(suggestion('Seven Hills'), findsOneWidget);
+
+    // Start-of-name matches come before later-word matches; case is ignored.
+    await type('H');
+    expect(suggestion('Schofields'), findsNothing);
+    expect(
+      tester.getTopLeft(suggestion('Hornsby')).dy,
+      lessThan(tester.getTopLeft(suggestion('Seven Hills')).dy),
+    );
+
+    await type('zzz');
+    expect(find.byType(ListView), findsNothing);
+
+    // Submitting picks the first suggestion.
+    await type('sev');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(text(), 'Seven Hills');
+    expect(find.byType(ListView), findsNothing);
+    expect(find.text('99'), findsOneWidget);
+    expect(find.text('98'), findsNothing);
+
+    Future<void> tapField() async {
+      await tester.tap(field);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> tapOutside() async {
+      await tester.tapAt(const Offset(10, 590));
+      await tester.pumpAndSettle();
+    }
+
+    // Tapping the box again empties it and offers every suburb.
+    await tapField();
+    expect(text(), isEmpty);
+    expect(suggestion('Hornsby'), findsOneWidget);
+    expect(suggestion('Schofields'), findsOneWidget);
+    expect(find.text('98'), findsNothing);
+
+    // The suburb already shown can be picked again.
+    await tester.tap(suggestion('Seven Hills'));
+    await tester.pumpAndSettle();
+    expect(text(), 'Seven Hills');
+    expect(find.byType(ListView), findsNothing);
+
+    // Leaving a half-typed search restores the suburb being shown.
+    await tapField();
+    await type('Hor');
+    await tapOutside();
+    expect(text(), 'Seven Hills');
+    expect(find.byType(ListView), findsNothing);
+
+    // So does submitting a search with no matches.
+    await tapField();
+    await type('zzz');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(text(), 'Seven Hills');
+
+    // Clearing shows all suburbs again, even from an emptied box.
+    await tapField();
+    await tester.tap(find.byTooltip('Clear search'));
+    await tester.pumpAndSettle();
+    expect(text(), isEmpty);
+    expect(find.text('98'), findsOneWidget);
+    expect(find.textContaining('Select a suburb'), findsOneWidget);
+
+    // So does erasing the text by hand, and a suburb can be picked again.
+    await type('Seven');
+    await tester.tap(suggestion('Seven Hills'));
+    await tester.pumpAndSettle();
+    expect(find.text('98'), findsNothing);
+    await tapField();
+    await type('H');
+    await type('');
+    expect(find.textContaining('Select a suburb'), findsOneWidget);
+  });
+
+  testWidgets('searching filters the table and labels multi car park suburbs', (tester) async {
     final client = MockClient((request) async {
       expect(request.url.path, '/v1/carpark/full-list');
       return http.Response(
@@ -73,7 +187,8 @@ void main() {
     expect(find.text('100'), findsOneWidget);
 
     Future<void> pick(String suburb) async {
-      await tester.tap(find.byType(DropdownButtonFormField<String>));
+      await tester.tap(find.byType(TextField));
+      await tester.enterText(find.byType(TextField), suburb.substring(0, 3));
       await tester.pumpAndSettle();
       await tester.tap(find.text(suburb).last);
       await tester.pumpAndSettle();
