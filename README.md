@@ -1,21 +1,81 @@
 # Peak to Park & Ride
 
-A Flutter mobile app for park-and-ride trips.
+A Flutter app showing how many spaces are free at Park&Ride car parks in New
+South Wales, using live data from the Transport for NSW (TfNSW) Car Park API.
 
-> **Status:** early development. The app is currently the default Flutter
-> template and the features below are not yet implemented.
+> **Status:** early development.
+
+## Features
+
+- **Nearby car parks:** those within 20 km (straight-line) of you, nearest
+  first.
+- **Search:** find any suburb or car park by name, however far away, and see
+  your straight-line distance to it.
+- **Availability cards:** free and total spaces, a status label, an occupancy
+  bar and the time of the reading.
+- **Refresh:** pull down on the list or tap the refresh button. Data does not
+  refresh on a timer.
+
+### Status colours
+
+| Free spaces            | Colour | Label       |
+| ---------------------- | ------ | ----------- |
+| More than 50%          | Green  | Available   |
+| 10% to 50%             | Orange | Filling Up  |
+| Under 10%, at least 1  | Red    | Almost Full |
+| None                   | Red    | Full        |
+| Occupancy not reported | Grey   | No Data     |
+
+Availability is an estimate and may differ from actual parking.
+
+### Location
+
+Location is used to list nearby car parks and measure distances. It is updated
+at launch, on refresh or retry, when you pick a search and when you return to
+the app.
+
+Search works while the location is loading or unavailable. If an update fails,
+the app keeps using your last known position and says so.
 
 ## Requirements
 
 - [Flutter](https://docs.flutter.dev/get-started/install) with Dart SDK `^3.13.0`
 - An Android or iOS emulator/simulator, or a physical device
+- An API key from the
+  [TfNSW Open Data Hub](https://opendata.transport.nsw.gov.au/) with access to
+  the Car Park API
 
 ## Getting started
 
-```sh
-flutter pub get
-flutter run            # add -d <device-id> to pick a device
-```
+1. Copy the example environment file. The app will not build without `.env`.
+
+   ```sh
+   cp .env.example .env
+   ```
+
+2. Add your key to `.env`:
+
+   ```
+   PARK_N_RIDE_API_KEY=your_key_here
+   ```
+
+3. Install dependencies and run:
+
+   ```sh
+   flutter pub get
+   flutter run            # add -d <device-id> to pick a device
+   ```
+
+Alternatively, pass the key with
+`--dart-define=PARK_N_RIDE_API_KEY=your_key_here`, which takes precedence over
+`.env`. The `.env` file must still exist.
+
+> **Keep your key private.** `.env` is ignored by Git, but it is bundled into
+> the app, so anyone with a build can extract the key.
+
+Emulators and simulators often default to a location outside Australia, which
+leaves the nearby list empty. Set the location to somewhere in Sydney, such as
+latitude `-33.87`, longitude `151.21`.
 
 ## Development
 
@@ -31,9 +91,25 @@ Android and iOS.
 
 ## Project layout
 
-- `lib/` – application source (entry point: `lib/main.dart`)
+- `lib/main.dart` – entry point
+- `lib/models/` – car park data and availability rules
+- `lib/screens/` – the car park screen, search box and cards
+- `lib/services/` – Car Park API client, device location and routing
 - `test/` – widget and unit tests
 - `android/`, `ios/` – platform runners
+
+## Known limitations
+
+- Distances are straight-line, not driving distance. Travel time is currently
+  disabled.
+- The car park data has no separate figure for accessible (disabled) parking.
+- Search does not match the second part of a hyphenated word, such as "level"
+  in "multi-level".
+- Overlapping refreshes could apply older data over newer data.
+- A car park sharing its name with a different suburb would show both in one
+  search.
+- The iOS location permission message mentions distance, which appears only
+  after a search.
 
 ## License
 
