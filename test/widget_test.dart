@@ -681,6 +681,40 @@ void main() {
     expect(find.text('Try location again'), findsNothing);
   });
 
+  for (final (name, size, textScale, keyboard) in [
+    ('landscape with the keyboard', const Size(800, 360), 1.0, 200.0),
+    ('a small screen, large text and the keyboard', const Size(320, 640), 2.0, 280.0),
+    ('landscape with large text', const Size(800, 360), 2.0, 0.0),
+  ]) {
+    testWidgets('fits $name', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = textScale;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+      // The longest messages come with a failed location.
+      final location = _FakeLocation()
+        ..error = LocationException(
+          'Location permission is blocked. Enable it in the phone settings.',
+        );
+      await _pumpScreen(
+        tester,
+        [_facility('1', 'Hornsby', 'Hornsby', '100', '1')],
+        location: location,
+      );
+
+      await tester.tap(find.byType(TextField));
+      tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Hor');
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.byType(TextField), findsOneWidget);
+      expect(_suggestion('Hornsby'), findsOneWidget);
+    });
+  }
+
   testWidgets('refreshing follows the user to a new location', (tester) async {
     final location = _FakeLocation();
     await _pumpScreen(

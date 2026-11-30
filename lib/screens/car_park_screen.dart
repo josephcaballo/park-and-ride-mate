@@ -288,50 +288,68 @@ class _CarParkScreenState extends State<CarParkScreen> {
             ? '$_locationError $nearby'
             : nearby;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: _SearchField(
-            names: names,
-            selected: search,
-            hintText: 'Search suburb',
-            onChanged: _select,
-          ),
-        ),
-        _TravelInfo(
-          progress: progress,
-          travel: _travel,
-          summary: summary,
-          note: stale ? '$_locationError Distance is from your last known location.' : null,
-          // Only the location is retried, so the search box stays in place.
-          onRetry: _locationError != null ? () => setState(() { _updateLocation(); }) : null,
-        ),
-        Expanded(
-          child: RefreshIndicator(
-            onRefresh: () async {
-              _reload();
-              // A failure is shown by the FutureBuilder.
-              await _future.then<void>((_) {}, onError: (_) {});
-            },
-            child: ListView.builder(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              itemCount: visible.length,
-              itemBuilder: (context, index) => _CarParkCard(carPark: visible[index]),
+    final info = _TravelInfo(
+      progress: progress,
+      travel: _travel,
+      summary: summary,
+      note: stale ? '$_locationError Distance is from your last known location.' : null,
+      // Only the location is retried, so the search box stays in place.
+      onRetry: _locationError != null ? () => setState(() { _updateLocation(); }) : null,
+    );
+    const disclaimer = Padding(
+      padding: EdgeInsets.all(12),
+      child: Text(
+        '* Estimated availability; may differ from actual parking.',
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 12),
+      ),
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // When height is short (keyboard open, landscape or large text), only
+        // the search box stays put and everything else scrolls.
+        final textScale = MediaQuery.textScalerOf(context).scale(10) / 10;
+        final compact = constraints.maxHeight < 400 * textScale;
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16, vertical: compact ? 8 : 16),
+              child: _SearchField(
+                names: names,
+                selected: search,
+                hintText: 'Search suburb',
+                onChanged: _select,
+              ),
             ),
-          ),
-        ),
-        const Padding(
-          padding: EdgeInsets.all(12),
-          child: Text(
-            '* Estimated availability; may differ from actual parking.',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12),
-          ),
-        ),
-      ],
+            if (!compact) info,
+            Expanded(
+              child: RefreshIndicator(
+                onRefresh: () async {
+                  _reload();
+                  // A failure is shown by the FutureBuilder.
+                  await _future.then<void>((_) {}, onError: (_) {});
+                },
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  children: [
+                    if (compact) info,
+                    for (final carPark in visible)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: _CarParkCard(carPark: carPark),
+                      ),
+                    if (compact) disclaimer,
+                  ],
+                ),
+              ),
+            ),
+            if (!compact) disclaimer,
+          ],
+        );
+      },
     );
   }
 }
