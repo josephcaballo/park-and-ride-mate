@@ -715,6 +715,20 @@ void main() {
     });
   }
 
+  testWidgets('the distance fits a narrow screen with large text', (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    await _pumpScreen(tester, [_facility('1', 'Hornsby', 'Hornsby', '100', '1')]);
+
+    await _pick(tester, 'Hornsby');
+
+    expect(find.text('14.5 km (straight-line)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('refreshing follows the user to a new location', (tester) async {
     final location = _FakeLocation();
     await _pumpScreen(

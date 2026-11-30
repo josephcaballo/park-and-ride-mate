@@ -568,7 +568,9 @@ class _TravelInfo extends StatelessWidget {
             Row(children: [
               const Icon(Icons.place, size: 20),
               const SizedBox(width: 8),
-              Text('${_distance(t.meters)} (straight-line)', style: style),
+              Expanded(
+                child: Text('${_distance(t.meters)} (straight-line)', style: style),
+              ),
               // Text('${_distance(t.meters)}  ·  ~${_duration(t.seconds)}', style: style),
             ]),
             if (note case final note?) Text(note, style: style),
