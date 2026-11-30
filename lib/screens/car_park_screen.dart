@@ -19,21 +19,23 @@ class CarParkScreen extends StatefulWidget {
 }
 
 class _CarParkScreenState extends State<CarParkScreen> {
-  static const _allSuburbs = 'All suburbs';
-
-  /// Until a suburb is searched for, only car parks within this straight-line
-  /// distance of the user are shown.
+  /// With no search, only car parks within this straight-line distance of the
+  /// user are shown.
   static const _radiusKm = 20;
 
   late final CarParkApi _api = widget.api ?? CarParkApi();
   late final LocationService _location = widget.locationService ?? LocationService();
   // late final RouteService _routes = widget.routeService ?? RouteService();
   late Future<List<CarPark>> _future;
-  String _selectedSuburb = _allSuburbs;
+
+  /// The suburb or car park name searched for, if any.
+  String? _search;
   Future<TravelEstimate>? _travel;
 
-  /// Where the user was when the car parks were last loaded.
-  late LatLng _origin;
+  /// Where the user was when the car parks were last loaded. If that could not
+  /// be found, this is null and [_locationError] says why.
+  LatLng? _origin;
+  String? _locationError;
 
   @override
   void initState() {
@@ -47,56 +49,81 @@ class _CarParkScreenState extends State<CarParkScreen> {
     });
   }
 
-  /// Straight-line distance from the user, or infinity if the car park has no
-  /// coordinates.
+  /// Straight-line distance from the user, or infinity if either position is
+  /// unknown.
   double _metersTo(CarPark carPark) {
+    final origin = _origin;
     final lat = carPark.latitude;
     final lng = carPark.longitude;
-    if (lat == null || lng == null) return double.infinity;
-    return Geolocator.distanceBetween(_origin.lat, _origin.lng, lat, lng);
+    if (origin == null || lat == null || lng == null) return double.infinity;
+    return Geolocator.distanceBetween(origin.lat, origin.lng, lat, lng);
   }
 
-  /// Every car park, nearest to the phone's current location first.
-  Future<List<CarPark>> _load() async {
-    final results = await Future.wait<Object>([_location.current(), _api.fetchAll()]);
-    _origin = results[0] as LatLng;
-    final carParks = (results[1] as List<CarPark>)
-      ..sort((a, b) => _metersTo(a).compareTo(_metersTo(b)));
+  static bool _matches(CarPark carPark, String search) =>
+      carPark.suburb == search || carPark.name == search;
 
-    // Keep the searched suburb, if it is still listed, and measure its distance
-    // again as the user may have moved.
-    if (!carParks.any((c) => c.suburb == _selectedSuburb)) {
-      _selectedSuburb = _allSuburbs;
-      _travel = null;
-    } else {
+  /// The phone's position, or why it is not available. Never throws.
+  Future<({LatLng? origin, String? error})> _locate() async {
+    try {
+      return (origin: await _location.current(), error: null);
+    } on LocationException catch (e) {
+      return (origin: null, error: e.message);
+    } catch (_) {
+      return (origin: null, error: 'Could not find your location.');
+    }
+  }
+
+  /// Every car park, nearest to the phone's current location first, or by name
+  /// if the location is unknown.
+  Future<List<CarPark>> _load() async {
+    final locating = _locate();
+    final carParks = await _api.fetchAll();
+    final located = await locating;
+    _origin = located.origin;
+    _locationError = located.error;
+    carParks.sort((a, b) {
+      final byDistance = _metersTo(a).compareTo(_metersTo(b));
+      return byDistance != 0 ? byDistance : a.name.compareTo(b.name);
+    });
+
+    // Keep the search, if it still matches, and measure its distance again as
+    // the user may have moved.
+    final search = _search;
+    if (search != null && carParks.any((c) => _matches(c, search))) {
       // A failure is shown by _TravelInfo, which listens from the next frame.
-      _travel = _estimateTravel(_selectedSuburb, carParks)..ignore();
+      _travel = _estimateTravel(search, carParks)..ignore();
+    } else {
+      _search = null;
+      _travel = null;
     }
     return carParks;
   }
 
-  void _selectSuburb(String suburb, List<CarPark> carParks) {
-    // Re-picking the same suburb keeps the existing distance.
-    if (suburb == _selectedSuburb) return;
+  void _select(String? search, List<CarPark> carParks) {
+    // Re-picking the same search keeps the existing distance.
+    if (search == _search) return;
     setState(() {
-      _selectedSuburb = suburb;
-      _travel = suburb == _allSuburbs ? null : (_estimateTravel(suburb, carParks)..ignore());
+      _search = search;
+      _travel = search == null ? null : (_estimateTravel(search, carParks)..ignore());
     });
   }
 
-  /// Travel from the user's location to the centre of the suburb's car parks.
-  Future<TravelEstimate> _estimateTravel(String suburb, List<CarPark> carParks) async {
+  /// Travel from the user's location to the centre of the car parks found.
+  Future<TravelEstimate> _estimateTravel(String search, List<CarPark> carParks) async {
+    final origin = _origin;
+    if (origin == null) {
+      throw LocationException('Distance unavailable. $_locationError');
+    }
     final points = carParks
-        .where((c) => c.suburb == suburb && c.latitude != null && c.longitude != null)
+        .where((c) => _matches(c, search) && c.latitude != null && c.longitude != null)
         .toList();
     if (points.isEmpty) {
-      throw LocationException('No coordinates available for $suburb.');
+      throw LocationException('No coordinates available for $search.');
     }
     final destination = (
       lat: points.map((c) => c.latitude!).reduce((a, b) => a + b) / points.length,
       lng: points.map((c) => c.longitude!).reduce((a, b) => a + b) / points.length,
     );
-    final origin = _origin;
     // TODO: travel-time estimate disabled for now; re-enable to get the driving
     // route distance and time from the routing service.
     // return _routes.estimate(origin, destination);
@@ -181,35 +208,45 @@ class _CarParkScreenState extends State<CarParkScreen> {
   }
 
   Widget _buildContent(List<CarPark> carParks) {
-    // Every suburb can be searched, however far away.
-    final suburbs = {for (final c in carParks) c.suburb}.toList()..sort();
-    final selected = suburbs.contains(_selectedSuburb) ? _selectedSuburb : _allSuburbs;
-    // Filtering keeps the nearest-first order.
+    // Every suburb and car park can be searched, however far away.
+    final names = {
+      for (final c in carParks) ...[c.suburb, c.name],
+    }.toList()
+      ..sort();
+    final search = _search;
+    // Filtering keeps the order from [_load].
     final visible = carParks
-        .where((c) => selected == _allSuburbs
+        .where((c) => search == null
             ? _metersTo(c) <= _radiusKm * 1000
-            : c.suburb == selected)
+            : _matches(c, search))
         .toList();
-    // Only shown while no suburb is selected.
-    final summary = switch (visible.length) {
-      0 => 'No car parks within $_radiusKm km of you. Search for a suburb to see others.',
-      1 => '1 car park within $_radiusKm km of you',
-      final count => '$count car parks within $_radiusKm km of you',
-    };
+    // Only shown while nothing is searched for.
+    final summary = _origin == null
+        ? '$_locationError Search for a suburb or car park to see availability.'
+        : switch (visible.length) {
+            0 => 'No car parks within $_radiusKm km of you. '
+                'Search for a suburb or car park to see others.',
+            1 => '1 car park within $_radiusKm km of you',
+            final count => '$count car parks within $_radiusKm km of you',
+          };
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
           padding: const EdgeInsets.all(16),
-          child: _SuburbSearchField(
-            suburbs: suburbs,
-            selected: selected == _allSuburbs ? null : selected,
+          child: _SearchField(
+            names: names,
+            selected: search,
             hintText: 'Search suburb',
-            onChanged: (suburb) => _selectSuburb(suburb ?? _allSuburbs, carParks),
+            onChanged: (value) => _select(value, carParks),
           ),
         ),
-        _TravelInfo(travel: _travel, summary: summary),
+        _TravelInfo(
+          travel: _travel,
+          summary: summary,
+          onRetry: _origin == null ? _reload : null,
+        ),
         Expanded(
           child: RefreshIndicator(
             onRefresh: () async {
@@ -269,39 +306,39 @@ class _ParkAndRideLogo extends StatelessWidget {
   }
 }
 
-/// Search box that suggests suburbs matching the letters typed.
-class _SuburbSearchField extends StatelessWidget {
-  const _SuburbSearchField({
-    required this.suburbs,
+/// Search box that suggests suburbs and car parks matching the letters typed.
+class _SearchField extends StatelessWidget {
+  const _SearchField({
+    required this.names,
     required this.selected,
     required this.hintText,
     required this.onChanged,
   });
 
-  /// Every searchable suburb, in display order.
-  final List<String> suburbs;
+  /// Every searchable suburb and car park name, in display order.
+  final List<String> names;
 
-  /// The suburb being shown, or null when all suburbs are.
+  /// The name being shown, or null when there is no search.
   final String? selected;
 
   final String hintText;
 
-  /// Called with the picked suburb, or null when the search is cleared.
+  /// Called with the picked name, or null when the search is cleared.
   final ValueChanged<String?> onChanged;
 
-  /// Suburbs starting with [text], followed by those with a later word that
-  /// does (so "hills" finds "Seven Hills"). Ignores case.
+  /// Names starting with [text], followed by those with a later word that does
+  /// (so "hills" finds "Seven Hills"). Ignores case.
   Iterable<String> _suggestions(String text) {
     final query = text.trim().toLowerCase();
-    if (query.isEmpty) return suburbs;
+    if (query.isEmpty) return names;
     final first = <String>[];
     final later = <String>[];
-    for (final suburb in suburbs) {
-      final name = suburb.toLowerCase();
-      if (name.startsWith(query)) {
-        first.add(suburb);
-      } else if (name.contains(' $query')) {
-        later.add(suburb);
+    for (final name in names) {
+      final lower = name.toLowerCase();
+      if (lower.startsWith(query)) {
+        first.add(name);
+      } else if (lower.contains(' $query') || lower.contains('($query')) {
+        later.add(name);
       }
     }
     return [...first, ...later];
@@ -313,10 +350,10 @@ class _SuburbSearchField extends StatelessWidget {
       initialValue: TextEditingValue(text: selected ?? ''),
       optionsMaxHeight: 300,
       optionsBuilder: (value) => _suggestions(value.text),
-      onSelected: (suburb) {
+      onSelected: (name) {
         // Close the keyboard so the results are visible.
         FocusManager.instance.primaryFocus?.unfocus();
-        onChanged(suburb);
+        onChanged(name);
       },
       fieldViewBuilder: (context, controller, focusNode, onFieldSubmitted) {
         // Puts the box back in step with the results being shown.
@@ -328,7 +365,7 @@ class _SuburbSearchField extends StatelessWidget {
           textInputAction: TextInputAction.search,
           autocorrect: false,
           decoration: InputDecoration(
-            labelText: 'Suburb',
+            labelText: 'Suburb or car park',
             hintText: selected ?? hintText,
             floatingLabelBehavior: FloatingLabelBehavior.always,
             border: const OutlineInputBorder(),
@@ -348,7 +385,7 @@ class _SuburbSearchField extends StatelessWidget {
                     ),
             ),
           ),
-          // Empty the box for a new search, which also offers every suburb.
+          // Empty the box for a new search, which also offers every name.
           onTap: () {
             if (controller.text == selected) controller.clear();
           },
@@ -374,13 +411,16 @@ class _SuburbSearchField extends StatelessWidget {
 }
 
 class _TravelInfo extends StatelessWidget {
-  const _TravelInfo({required this.travel, required this.summary});
+  const _TravelInfo({required this.travel, required this.summary, this.onRetry});
 
-  /// Distance to the selected suburb, or null when all suburbs are shown.
+  /// Distance to the car parks searched for, or null when there is no search.
   final Future<TravelEstimate>? travel;
 
   /// Shown when there is no [travel].
   final String summary;
+
+  /// If given, offers to try again below the [summary].
+  final VoidCallback? onRetry;
 
   static String _distance(double meters) =>
       meters < 1000 ? '${meters.round()} m' : '${(meters / 1000).toStringAsFixed(1)} km';
@@ -400,7 +440,14 @@ class _TravelInfo extends StatelessWidget {
         );
 
     if (travel == null) {
-      return wrap(Text(summary, style: style));
+      return wrap(Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(summary, style: style),
+          if (onRetry != null)
+            TextButton(onPressed: onRetry, child: const Text('Try location again')),
+        ],
+      ));
     }
 
     return FutureBuilder<TravelEstimate>(

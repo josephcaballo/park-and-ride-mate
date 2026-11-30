@@ -42,6 +42,11 @@ class _FakeLocation extends LocationService {
   }
 }
 
+class _BrokenLocation extends LocationService {
+  @override
+  Future<LatLng> current() async => throw StateError('plugin failure');
+}
+
 class _FakeRoutes extends RouteService {
   @override
   Future<TravelEstimate> estimate(LatLng from, LatLng to) async =>
@@ -387,21 +392,95 @@ void main() {
     expect(find.textContaining('km (straight-line)'), findsOneWidget);
   });
 
-  testWidgets('shows no car parks without a location, until retried', (tester) async {
+  testWidgets('search finds car park names as well as suburbs', (tester) async {
+    await _pumpScreen(tester, [
+      _facility('1', 'Hills Showground', 'Castle Hill', '100', '1'),
+      _facility('2', 'Penrith (at-grade)', 'Penrith', '100', '2'),
+      _facility('3', 'Penrith (multi-level)', 'Penrith', '100', '3'),
+      _facility('4', 'Hornsby', 'Hornsby', '100', '4'),
+    ]);
+    final field = find.byType(TextField);
+
+    Future<void> search(String typed, String suggestion) async {
+      await tester.tap(field);
+      await tester.enterText(field, typed);
+      await tester.pumpAndSettle();
+      await tester.tap(_suggestion(suggestion));
+      await tester.pumpAndSettle();
+    }
+
+    await search('showg', 'Hills Showground');
+    expect(find.byType(Card), findsOneWidget);
+    expect(find.widgetWithText(Card, 'Hills Showground'), findsOneWidget);
+    expect(find.textContaining('km (straight-line)'), findsOneWidget);
+
+    await search('castle', 'Castle Hill');
+    expect(find.widgetWithText(Card, 'Hills Showground'), findsOneWidget);
+
+    // A word in brackets can be searched, and picks out one car park.
+    await search('multi', 'Penrith (multi-level)');
+    expect(find.byType(Card), findsOneWidget);
+    expect(find.text('97'), findsOneWidget);
+
+    // The suburb still finds all of its car parks.
+    await search('Penr', 'Penrith');
+    expect(find.byType(Card), findsNWidgets(2));
+
+    // A name shared by a suburb and its car park is offered once.
+    await tester.tap(field);
+    await tester.enterText(field, 'Horn');
+    await tester.pumpAndSettle();
+    expect(_suggestion('Hornsby'), findsOneWidget);
+  });
+
+  testWidgets('search works without a location, which can be retried', (tester) async {
     final location = _FakeLocation()
       ..error = LocationException('Location permission was denied.');
     await _pumpScreen(
       tester,
-      [_facility('1', 'Hornsby', 'Hornsby', '100', '1')],
+      [
+        _facility('1', 'Hornsby', 'Hornsby', '100', '1'),
+        _facility('2', 'Hills Showground', 'Castle Hill', '100', '2'),
+      ],
       location: location,
     );
+    const summary = 'Location permission was denied. '
+        'Search for a suburb or car park to see availability.';
 
-    expect(find.text('Location permission was denied.'), findsOneWidget);
+    expect(find.text(summary), findsOneWidget);
     expect(find.byType(Card), findsNothing);
 
-    location.error = null;
-    await tester.tap(find.text('Retry'));
+    await _pick(tester, 'Hills Showground');
+    expect(find.byType(Card), findsOneWidget);
+    expect(find.text('98'), findsOneWidget);
+    expect(
+      find.text('Distance unavailable. Location permission was denied.'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byTooltip('Clear search'));
     await tester.pumpAndSettle();
+    expect(find.text(summary), findsOneWidget);
+    // Close the suggestions, which cover the button.
+    await tester.tapAt(const Offset(10, 590));
+    await tester.pumpAndSettle();
+
+    location.error = null;
+    await tester.tap(find.text('Try location again'));
+    await tester.pumpAndSettle();
+    expect(find.byType(Card), findsNWidgets(2));
+    expect(find.text('Try location again'), findsNothing);
+  });
+
+  testWidgets('an unexpected location failure still allows searching', (tester) async {
+    await _pumpScreen(
+      tester,
+      [_facility('1', 'Hornsby', 'Hornsby', '100', '1')],
+      location: _BrokenLocation(),
+    );
+
+    expect(find.textContaining('Could not find your location.'), findsOneWidget);
+    await _pick(tester, 'Hornsby');
     expect(find.byType(Card), findsOneWidget);
   });
 
@@ -443,11 +522,12 @@ void main() {
     expect(find.widgetWithText(Card, 'Hornsby'), findsNothing);
     expect(find.text('1 car park within 20 km of you'), findsOneWidget);
 
-    // Pull to refresh does the same, and survives a failure.
+    // Pull to refresh also notices that the location has been lost.
     location.error = LocationException('Location services are turned off.');
     await tester.fling(find.byType(Card), const Offset(0, 400), 1000);
     await tester.pumpAndSettle();
-    expect(find.text('Location services are turned off.'), findsOneWidget);
+    expect(find.textContaining('Location services are turned off.'), findsOneWidget);
+    expect(find.byType(Card), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }
