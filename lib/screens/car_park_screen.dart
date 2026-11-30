@@ -471,7 +471,7 @@ class _TravelInfo extends StatelessWidget {
   /// A caveat shown below the distance.
   final String? note;
 
-  /// If given, offers to try again below the [summary].
+  /// If given, offers to try the location again.
   final VoidCallback? onRetry;
 
   static String _distance(double meters) =>
@@ -503,16 +503,17 @@ class _TravelInfo extends StatelessWidget {
 
     if (progress case final progress?) return busy(progress);
 
-    if (travel == null) {
-      return wrap(Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(summary, style: style),
-          if (onRetry != null)
-            TextButton(onPressed: onRetry, child: const Text('Try location again')),
-        ],
-      ));
-    }
+    // The message or distance, followed by the offer to try again.
+    Widget withRetry(List<Widget> children) => wrap(Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ...children,
+            if (onRetry != null)
+              TextButton(onPressed: onRetry, child: const Text('Try location again')),
+          ],
+        ));
+
+    if (travel == null) return withRetry([Text(summary, style: style)]);
 
     return FutureBuilder<TravelEstimate>(
       future: travel,
@@ -521,12 +522,10 @@ class _TravelInfo extends StatelessWidget {
           return busy('Measuring distance…');
         }
         if (snapshot.hasError) {
-          return wrap(Text('${snapshot.error}', style: style));
+          return withRetry([Text('${snapshot.error}', style: style)]);
         }
         final t = snapshot.requireData;
-        return wrap(Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+        return withRetry([
             Row(children: [
               const Icon(Icons.place, size: 20),
               const SizedBox(width: 8),
@@ -539,8 +538,7 @@ class _TravelInfo extends StatelessWidget {
             //     'Straight-line estimate at 40 km/h (route unavailable).',
             //     style: Theme.of(context).textTheme.bodySmall,
             //   ),
-          ],
-        ));
+        ]);
       },
     );
   }

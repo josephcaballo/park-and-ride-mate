@@ -599,6 +599,32 @@ void main() {
     expect(find.widgetWithText(Card, 'Hornsby'), findsOneWidget);
   });
 
+  testWidgets('the location can be retried during a search', (tester) async {
+    final location = _FakeLocation()
+      ..error = LocationException('Could not find your location.');
+    await _pumpScreen(
+      tester,
+      [_facility('1', 'Hornsby', 'Hornsby', '100', '1')],
+      location: location,
+    );
+    await _pick(tester, 'Hornsby');
+    final retry = find.text('Try location again');
+    expect(find.textContaining('Distance unavailable'), findsOneWidget);
+
+    location.error = null;
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(find.text('14.5 km (straight-line)'), findsOneWidget);
+    expect(retry, findsNothing);
+
+    // It is offered beside an out-of-date distance too.
+    location.error = LocationException('Location services are turned off.');
+    await tester.tap(find.byTooltip('Refresh'));
+    await tester.pumpAndSettle();
+    expect(find.text('14.5 km (straight-line)'), findsOneWidget);
+    expect(retry, findsOneWidget);
+  });
+
   testWidgets('refreshing follows the user to a new location', (tester) async {
     final location = _FakeLocation();
     await _pumpScreen(
