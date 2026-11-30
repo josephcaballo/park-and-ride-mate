@@ -201,7 +201,7 @@ class _CarParkScreenState extends State<CarParkScreen> {
           child: _SuburbSearchField(
             suburbs: suburbs,
             selected: selected == _allSuburbs ? null : selected,
-            hintText: _allSuburbs,
+            hintText: 'Search suburb',
             onChanged: (suburb) => _selectSuburb(suburb ?? _allSuburbs, carParks),
           ),
         ),
