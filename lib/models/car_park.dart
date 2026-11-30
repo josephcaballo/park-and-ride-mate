@@ -1,5 +1,8 @@
 enum Availability { available, almostFull, full }
 
+/// How the share of free spaces is graded, for colouring a car park's card.
+enum SpaceLevel { plenty, limited, scarce }
+
 /// A Park&Ride facility with its current occupancy, parsed from the
 /// TfNSW Car Park API (`/v1/carpark?facility=<id>`). All numeric fields are
 /// delivered as strings by the API.
@@ -37,6 +40,15 @@ class CarPark {
     if (available < 1) return Availability.full;
     if (available < spots * almostFullThreshold) return Availability.almostFull;
     return Availability.available;
+  }
+
+  /// [SpaceLevel.plenty] with more than half the spaces free,
+  /// [SpaceLevel.scarce] below [almostFullThreshold], otherwise
+  /// [SpaceLevel.limited].
+  SpaceLevel get spaceLevel {
+    if (available > spots * 0.5) return SpaceLevel.plenty;
+    if (available < spots * almostFullThreshold) return SpaceLevel.scarce;
+    return SpaceLevel.limited;
   }
 
   factory CarPark.fromJson(Map<String, dynamic> json) {

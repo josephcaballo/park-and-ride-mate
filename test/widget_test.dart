@@ -131,6 +131,39 @@ void main() {
     expect(topToBottom(['Banana P1', 'Banana P2']), ['Banana P2', 'Banana P1']);
   });
 
+  testWidgets('count, bar and chip share the band for the share of free spaces', (tester) async {
+    final green = (Colors.green.shade800, Colors.green.shade100);
+    final orange = (Colors.orange.shade900, Colors.orange.shade100);
+    final red = (Colors.red.shade800, Colors.red.shade100);
+    // Spaces occupied out of 200, and what is expected for the spaces left.
+    final cases = {
+      0: ('Available', green), // 200 free
+      99: ('Available', green), // 101 free
+      100: ('Filling Up', orange), // 100 free: exactly half
+      180: ('Filling Up', orange), // 20 free: exactly 10%
+      181: ('Almost Full', red), // 19 free
+      199: ('Almost Full', red), // 1 free
+      200: ('Full', red), // none free
+    };
+
+    for (final MapEntry(key: occupied, value: (label, (accent, tint))) in cases.entries) {
+      await tester.pumpWidget(const SizedBox());
+      await _pumpScreen(tester, [
+        _facility('1', 'Hornsby', 'Hornsby', '200', '$occupied'),
+      ]);
+      final reason = '${200 - occupied} free';
+
+      final count = tester.widget<Text>(find.text('${200 - occupied}'));
+      expect(count.style?.color, accent, reason: reason);
+      final bar = tester.widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator));
+      expect(bar.color, accent, reason: reason);
+      final chip = tester.widget<Container>(
+        find.ancestor(of: find.text(label), matching: find.byType(Container)).first,
+      );
+      expect((chip.decoration! as BoxDecoration).color, tint, reason: reason);
+    }
+  });
+
   testWidgets('search box suggests suburbs and tidies up the typed text', (tester) async {
     await _pumpScreen(tester, [
       _facility('1', 'Seven Hills', 'Seven Hills', '100', '1'),

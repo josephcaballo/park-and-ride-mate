@@ -457,29 +457,31 @@ class _CarParkCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final c = carPark;
-    // Text and background are paired for contrast; the bar has its own shade.
-    final (label, icon, foreground, background, bar) = switch (c.availability) {
-      Availability.available => (
-          'Available',
-          Icons.check_circle,
+    // One colour band for the count, bar and chip. The accent is used for the
+    // count and bar; the chip's text and background are paired for contrast.
+    final (accent, foreground, background) = switch (c.spaceLevel) {
+      SpaceLevel.plenty => (
+          Colors.green.shade800,
           Colors.green.shade900,
           Colors.green.shade100,
-          Colors.green.shade700,
         ),
-      Availability.almostFull => (
-          'Almost Full',
-          Icons.warning_rounded,
+      SpaceLevel.limited => (
+          Colors.orange.shade900,
           const Color(0xFF7A3E00),
           Colors.orange.shade100,
-          Colors.orange.shade800,
         ),
-      Availability.full => (
-          'Full',
-          Icons.cancel,
+      SpaceLevel.scarce => (
+          Colors.red.shade800,
           Colors.red.shade900,
           Colors.red.shade100,
-          Colors.red.shade700,
         ),
+    };
+    // The red band tells a full car park apart from an almost full one.
+    final (label, icon) = switch (c.spaceLevel) {
+      SpaceLevel.plenty => ('Available', Icons.check_circle),
+      SpaceLevel.limited => ('Filling Up', Icons.timelapse),
+      SpaceLevel.scarce when c.availability == Availability.full => ('Full', Icons.cancel),
+      SpaceLevel.scarce => ('Almost Full', Icons.warning_rounded),
     };
     // Names such as "Hills Showground" do not say which suburb they are in.
     final suburb = c.name.contains(c.suburb) ? null : c.suburb;
@@ -505,7 +507,10 @@ class _CarParkCard extends StatelessWidget {
           children: [
             Text(
               '${c.available}',
-              style: text.headlineLarge?.copyWith(fontWeight: FontWeight.w700),
+              style: text.headlineLarge?.copyWith(
+                color: accent,
+                fontWeight: FontWeight.w700,
+              ),
             ),
             Text('of ${c.spots} free', style: text.bodySmall),
           ],
@@ -547,7 +552,7 @@ class _CarParkCard extends StatelessWidget {
                 value: 1 - c.available / c.spots,
                 minHeight: 6,
                 borderRadius: BorderRadius.circular(3),
-                color: bar,
+                color: accent,
                 backgroundColor: Colors.grey.shade300,
               ),
               if (updated != null) ...[
