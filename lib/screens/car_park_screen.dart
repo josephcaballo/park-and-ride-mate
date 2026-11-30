@@ -21,7 +21,8 @@ class CarParkScreen extends StatefulWidget {
 class _CarParkScreenState extends State<CarParkScreen> {
   static const _allSuburbs = 'All suburbs';
 
-  /// Only car parks within this straight-line distance of the user are shown.
+  /// Until a suburb is searched for, only car parks within this straight-line
+  /// distance of the user are shown.
   static const _radiusKm = 20;
 
   late final CarParkApi _api = widget.api ?? CarParkApi();
@@ -37,43 +38,41 @@ class _CarParkScreenState extends State<CarParkScreen> {
   @override
   void initState() {
     super.initState();
-    _future = _loadNearby();
+    _future = _load();
   }
 
   void _reload() {
     setState(() {
-      _future = _loadNearby();
+      _future = _load();
     });
   }
 
-  /// The car parks within [_radiusKm] of the phone's current location,
-  /// nearest first.
-  Future<List<CarPark>> _loadNearby() async {
-    final results = await Future.wait<Object>([_location.current(), _api.fetchAll()]);
-    final origin = results[0] as LatLng;
-    final measured = [
-      for (final c in results[1] as List<CarPark>)
-        if ((c.latitude, c.longitude) case (final lat?, final lng?))
-          (
-            carPark: c,
-            meters: Geolocator.distanceBetween(origin.lat, origin.lng, lat, lng),
-          ),
-    ]..sort((a, b) => a.meters.compareTo(b.meters));
-    final nearby = [
-      for (final m in measured)
-        if (m.meters <= _radiusKm * 1000) m.carPark,
-    ];
+  /// Straight-line distance from the user, or infinity if the car park has no
+  /// coordinates.
+  double _metersTo(CarPark carPark) {
+    final lat = carPark.latitude;
+    final lng = carPark.longitude;
+    if (lat == null || lng == null) return double.infinity;
+    return Geolocator.distanceBetween(_origin.lat, _origin.lng, lat, lng);
+  }
 
-    _origin = origin;
-    // The user may have moved: drop a suburb that is now out of range, and
-    // otherwise measure its distance again.
-    if (!nearby.any((c) => c.suburb == _selectedSuburb)) {
+  /// Every car park, nearest to the phone's current location first.
+  Future<List<CarPark>> _load() async {
+    final results = await Future.wait<Object>([_location.current(), _api.fetchAll()]);
+    _origin = results[0] as LatLng;
+    final carParks = (results[1] as List<CarPark>)
+      ..sort((a, b) => _metersTo(a).compareTo(_metersTo(b)));
+
+    // Keep the searched suburb, if it is still listed, and measure its distance
+    // again as the user may have moved.
+    if (!carParks.any((c) => c.suburb == _selectedSuburb)) {
       _selectedSuburb = _allSuburbs;
       _travel = null;
     } else {
-      _travel = _estimateTravel(_selectedSuburb, nearby);
+      // A failure is shown by _TravelInfo, which listens from the next frame.
+      _travel = _estimateTravel(_selectedSuburb, carParks)..ignore();
     }
-    return nearby;
+    return carParks;
   }
 
   void _selectSuburb(String suburb, List<CarPark> carParks) {
@@ -81,14 +80,18 @@ class _CarParkScreenState extends State<CarParkScreen> {
     if (suburb == _selectedSuburb) return;
     setState(() {
       _selectedSuburb = suburb;
-      _travel = suburb == _allSuburbs ? null : _estimateTravel(suburb, carParks);
+      _travel = suburb == _allSuburbs ? null : (_estimateTravel(suburb, carParks)..ignore());
     });
   }
 
   /// Travel from the user's location to the centre of the suburb's car parks.
   Future<TravelEstimate> _estimateTravel(String suburb, List<CarPark> carParks) async {
-    // Every car park passed in has coordinates; see [_loadNearby].
-    final points = carParks.where((c) => c.suburb == suburb).toList();
+    final points = carParks
+        .where((c) => c.suburb == suburb && c.latitude != null && c.longitude != null)
+        .toList();
+    if (points.isEmpty) {
+      throw LocationException('No coordinates available for $suburb.');
+    }
     final destination = (
       lat: points.map((c) => c.latitude!).reduce((a, b) => a + b) / points.length,
       lng: points.map((c) => c.longitude!).reduce((a, b) => a + b) / points.length,
@@ -178,20 +181,21 @@ class _CarParkScreenState extends State<CarParkScreen> {
   }
 
   Widget _buildContent(List<CarPark> carParks) {
-    if (carParks.isEmpty) {
-      return _MessageView(
-        message: 'No Park&Ride car parks within $_radiusKm km of your location.',
-        onRetry: _reload,
-      );
-    }
-
+    // Every suburb can be searched, however far away.
     final suburbs = {for (final c in carParks) c.suburb}.toList()..sort();
     final selected = suburbs.contains(_selectedSuburb) ? _selectedSuburb : _allSuburbs;
     // Filtering keeps the nearest-first order.
     final visible = carParks
-        .where((c) => selected == _allSuburbs || c.suburb == selected)
+        .where((c) => selected == _allSuburbs
+            ? _metersTo(c) <= _radiusKm * 1000
+            : c.suburb == selected)
         .toList();
-    final count = carParks.length == 1 ? '1 car park' : '${carParks.length} car parks';
+    // Only shown while no suburb is selected.
+    final summary = switch (visible.length) {
+      0 => 'No car parks within $_radiusKm km of you. Search for a suburb to see others.',
+      1 => '1 car park within $_radiusKm km of you',
+      final count => '$count car parks within $_radiusKm km of you',
+    };
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -205,7 +209,7 @@ class _CarParkScreenState extends State<CarParkScreen> {
             onChanged: (suburb) => _selectSuburb(suburb ?? _allSuburbs, carParks),
           ),
         ),
-        _TravelInfo(travel: _travel, summary: '$count within $_radiusKm km of you'),
+        _TravelInfo(travel: _travel, summary: summary),
         Expanded(
           child: RefreshIndicator(
             onRefresh: () async {

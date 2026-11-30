@@ -338,32 +338,53 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('only car parks within 20 km are shown or suggested', (tester) async {
+  testWidgets('shows car parks within 20 km, but searches every suburb', (tester) async {
     await _pumpScreen(tester, [
       // 0.17 degrees of latitude is about 18.9 km; 0.19 is about 21.1 km.
       _facility('1', 'Inside', 'Inside', '100', '1', latitude: '-33.63', longitude: '151.0'),
       _facility('2', 'Outside', 'Outside', '100', '1', latitude: '-33.61', longitude: '151.0'),
       _facility('3', 'Nowhere', 'Nowhere', '100', '1', latitude: '', longitude: ''),
     ]);
+    const summary = '1 car park within 20 km of you';
 
     expect(find.byType(Card), findsOneWidget);
-    expect(find.text('Inside'), findsOneWidget);
-    expect(find.text('1 car park within 20 km of you'), findsOneWidget);
+    expect(find.widgetWithText(Card, 'Inside'), findsOneWidget);
+    expect(find.text(summary), findsOneWidget);
 
     await tester.tap(find.byType(TextField));
     await tester.pumpAndSettle();
     expect(_suggestion('Inside'), findsOneWidget);
-    expect(_suggestion('Outside'), findsNothing);
-    expect(_suggestion('Nowhere'), findsNothing);
+    expect(_suggestion('Outside'), findsOneWidget);
+    expect(_suggestion('Nowhere'), findsOneWidget);
+
+    await _pick(tester, 'Outside');
+    expect(find.byType(Card), findsOneWidget);
+    expect(find.widgetWithText(Card, 'Outside'), findsOneWidget);
+    expect(find.textContaining('21.2 km'), findsOneWidget);
+
+    await _pick(tester, 'Nowhere');
+    expect(find.widgetWithText(Card, 'Nowhere'), findsOneWidget);
+    expect(find.text('No coordinates available for Nowhere.'), findsOneWidget);
+
+    // Clearing the search goes back to the nearby car parks.
+    await tester.tap(find.byTooltip('Clear search'));
+    await tester.pumpAndSettle();
+    expect(find.byType(Card), findsOneWidget);
+    expect(find.widgetWithText(Card, 'Inside'), findsOneWidget);
+    expect(find.text(summary), findsOneWidget);
   });
 
-  testWidgets('says so when no car park is within 20 km', (tester) async {
+  testWidgets('can still search when no car park is within 20 km', (tester) async {
     await _pumpScreen(tester, [
       _facility('1', 'Kiama', 'Kiama', '42', '6', latitude: '-34.67', longitude: '150.85'),
     ]);
 
-    expect(find.text('No Park&Ride car parks within 20 km of your location.'), findsOneWidget);
+    expect(find.textContaining('No car parks within 20 km of you.'), findsOneWidget);
     expect(find.byType(Card), findsNothing);
+
+    await _pick(tester, 'Kiama');
+    expect(find.byType(Card), findsOneWidget);
+    expect(find.textContaining('km (straight-line)'), findsOneWidget);
   });
 
   testWidgets('shows no car parks without a location, until retried', (tester) async {
@@ -408,11 +429,18 @@ void main() {
     await refresh();
     expect(find.textContaining('7.2 km'), findsOneWidget);
 
-    // Far from the selected suburb, the search is dropped.
+    // Moving far away keeps the searched suburb.
     location.position = (lat: -34.68, lng: 150.85);
     await refresh();
-    expect(find.text('Kiama'), findsOneWidget);
-    expect(find.text('Hornsby'), findsNothing);
+    expect(find.widgetWithText(Card, 'Hornsby'), findsOneWidget);
+    expect(find.text('Kiama'), findsNothing);
+    expect(find.textContaining('109.2 km'), findsOneWidget);
+
+    // The nearby list follows the new location too.
+    await tester.tap(find.byTooltip('Clear search'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(Card, 'Kiama'), findsOneWidget);
+    expect(find.widgetWithText(Card, 'Hornsby'), findsNothing);
     expect(find.text('1 car park within 20 km of you'), findsOneWidget);
 
     // Pull to refresh does the same, and survives a failure.
