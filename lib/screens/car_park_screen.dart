@@ -21,6 +21,9 @@ class CarParkScreen extends StatefulWidget {
 class _CarParkScreenState extends State<CarParkScreen> {
   static const _allSuburbs = 'All suburbs';
 
+  /// Only car parks within this straight-line distance of the user are shown.
+  static const _radiusKm = 20;
+
   late final CarParkApi _api = widget.api ?? CarParkApi();
   late final LocationService _location = widget.locationService ?? LocationService();
   // late final RouteService _routes = widget.routeService ?? RouteService();
@@ -28,13 +31,44 @@ class _CarParkScreenState extends State<CarParkScreen> {
   String _selectedSuburb = _allSuburbs;
   Future<TravelEstimate>? _travel;
 
+  /// Where the user was when the car parks were last loaded.
+  late LatLng _origin;
+
   @override
   void initState() {
     super.initState();
-    _future = _api.fetchAll();
+    _future = _loadNearby();
   }
 
-  void _reload() => setState(() => _future = _api.fetchAll());
+  void _reload() {
+    setState(() {
+      _future = _loadNearby();
+    });
+  }
+
+  /// The car parks within [_radiusKm] of the phone's current location.
+  Future<List<CarPark>> _loadNearby() async {
+    final results = await Future.wait<Object>([_location.current(), _api.fetchAll()]);
+    final origin = results[0] as LatLng;
+    final nearby = (results[1] as List<CarPark>).where((c) {
+      final lat = c.latitude;
+      final lng = c.longitude;
+      return lat != null &&
+          lng != null &&
+          Geolocator.distanceBetween(origin.lat, origin.lng, lat, lng) <= _radiusKm * 1000;
+    }).toList();
+
+    _origin = origin;
+    // The user may have moved: drop a suburb that is now out of range, and
+    // otherwise measure its distance again.
+    if (!nearby.any((c) => c.suburb == _selectedSuburb)) {
+      _selectedSuburb = _allSuburbs;
+      _travel = null;
+    } else {
+      _travel = _estimateTravel(_selectedSuburb, nearby);
+    }
+    return nearby;
+  }
 
   void _selectSuburb(String suburb, List<CarPark> carParks) {
     // Re-picking the same suburb keeps the existing distance.
@@ -45,32 +79,15 @@ class _CarParkScreenState extends State<CarParkScreen> {
     });
   }
 
-  /// Display name per facility id: the suburb, or the car park's own
-  /// descriptive name (e.g. "Penrith (multi-level)") when a suburb has several.
-  static Map<String, String> _carParkLabels(List<CarPark> carParks) {
-    final counts = <String, int>{};
-    for (final c in carParks) {
-      counts[c.suburb] = (counts[c.suburb] ?? 0) + 1;
-    }
-    return {
-      for (final c in carParks)
-        c.facilityId: counts[c.suburb]! > 1 ? c.name : c.suburb,
-    };
-  }
-
-  /// Travel from the phone's location to the centre of the suburb's car parks.
+  /// Travel from the user's location to the centre of the suburb's car parks.
   Future<TravelEstimate> _estimateTravel(String suburb, List<CarPark> carParks) async {
-    final points = carParks
-        .where((c) => c.suburb == suburb && c.latitude != null && c.longitude != null)
-        .toList();
-    if (points.isEmpty) {
-      throw LocationException('No coordinates available for $suburb.');
-    }
+    // Every car park passed in has coordinates; see [_loadNearby].
+    final points = carParks.where((c) => c.suburb == suburb).toList();
     final destination = (
       lat: points.map((c) => c.latitude!).reduce((a, b) => a + b) / points.length,
       lng: points.map((c) => c.longitude!).reduce((a, b) => a + b) / points.length,
     );
-    final origin = await _location.current();
+    final origin = _origin;
     // TODO: travel-time estimate disabled for now; re-enable to get the driving
     // route distance and time from the routing service.
     // return _routes.estimate(origin, destination);
@@ -146,7 +163,7 @@ class _CarParkScreenState extends State<CarParkScreen> {
             return const Center(child: CircularProgressIndicator());
           }
           if (snapshot.hasError) {
-            return _ErrorView(message: '${snapshot.error}', onRetry: _reload);
+            return _MessageView(message: '${snapshot.error}', onRetry: _reload);
           }
           return _buildContent(snapshot.requireData);
         },
@@ -155,20 +172,23 @@ class _CarParkScreenState extends State<CarParkScreen> {
   }
 
   Widget _buildContent(List<CarPark> carParks) {
+    if (carParks.isEmpty) {
+      return _MessageView(
+        message: 'No Park&Ride car parks within $_radiusKm km of your location.',
+        onRetry: _reload,
+      );
+    }
+
     final suburbs = {for (final c in carParks) c.suburb}.toList()..sort();
     final selected = suburbs.contains(_selectedSuburb) ? _selectedSuburb : _allSuburbs;
-    final labels = _carParkLabels(carParks);
     final visible = carParks
         .where((c) => selected == _allSuburbs || c.suburb == selected)
         .toList()
       ..sort((a, b) {
         final bySuburb = a.suburb.compareTo(b.suburb);
-        return bySuburb != 0 ? bySuburb : labels[a.facilityId]!.compareTo(labels[b.facilityId]!);
+        return bySuburb != 0 ? bySuburb : a.name.compareTo(b.name);
       });
-    // Suburbs with several car parks always show the Car park column so the
-    // individual car parks (Suburb - P1, P2, ...) can be told apart.
-    final showCarPark = selected == _allSuburbs ||
-        visible.any((c) => labels[c.facilityId] != c.suburb);
+    final count = carParks.length == 1 ? '1 car park' : '${carParks.length} car parks';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -182,20 +202,19 @@ class _CarParkScreenState extends State<CarParkScreen> {
             onChanged: (suburb) => _selectSuburb(suburb ?? _allSuburbs, carParks),
           ),
         ),
-        _TravelInfo(travel: _travel),
+        _TravelInfo(travel: _travel, summary: '$count within $_radiusKm km of you'),
         Expanded(
           child: RefreshIndicator(
             onRefresh: () async {
               _reload();
-              await _future;
+              // A failure is shown by the FutureBuilder.
+              await _future.then<void>((_) {}, onError: (_) {});
             },
-            child: SingleChildScrollView(
+            child: ListView.builder(
               physics: const AlwaysScrollableScrollPhysics(),
-              child: _CarParkTable(
-                carParks: visible,
-                labels: labels,
-                showCarPark: showCarPark,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              itemCount: visible.length,
+              itemBuilder: (context, index) => _CarParkCard(carPark: visible[index]),
             ),
           ),
         ),
@@ -348,9 +367,13 @@ class _SuburbSearchField extends StatelessWidget {
 }
 
 class _TravelInfo extends StatelessWidget {
-  const _TravelInfo({required this.travel});
+  const _TravelInfo({required this.travel, required this.summary});
 
+  /// Distance to the selected suburb, or null when all suburbs are shown.
   final Future<TravelEstimate>? travel;
+
+  /// Shown when there is no [travel].
+  final String summary;
 
   static String _distance(double meters) =>
       meters < 1000 ? '${meters.round()} m' : '${(meters / 1000).toStringAsFixed(1)} km';
@@ -370,10 +393,7 @@ class _TravelInfo extends StatelessWidget {
         );
 
     if (travel == null) {
-      return wrap(Text(
-        'Select a suburb to see the distance from your location.',
-        style: style,
-      ));
+      return wrap(Text(summary, style: style));
     }
 
     return FutureBuilder<TravelEstimate>(
@@ -383,7 +403,7 @@ class _TravelInfo extends StatelessWidget {
           return wrap(const Row(children: [
             SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
             SizedBox(width: 12),
-            Text('Finding your location…'),
+            Text('Measuring distance…'),
           ]));
         }
         if (snapshot.hasError) {
@@ -411,96 +431,169 @@ class _TravelInfo extends StatelessWidget {
   }
 }
 
-class _CarParkTable extends StatelessWidget {
-  const _CarParkTable({
-    required this.carParks,
-    required this.labels,
-    required this.showCarPark,
-  });
+class _CarParkCard extends StatelessWidget {
+  const _CarParkCard({required this.carPark});
 
-  final List<CarPark> carParks;
+  final CarPark carPark;
 
-  /// Car park display name by facility id.
-  final Map<String, String> labels;
-
-  /// Adds a leading "Car park" column.
-  final bool showCarPark;
+  /// "Updated 6:06 PM", with the date too if the reading is not from today.
+  static String? _updated(BuildContext context, String? messageDate) {
+    final date = DateTime.tryParse(messageDate ?? '');
+    if (date == null) return null;
+    final localizations = MaterialLocalizations.of(context);
+    final time = localizations.formatTimeOfDay(
+      TimeOfDay.fromDateTime(date),
+      alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+    );
+    return DateUtils.isSameDay(date, DateTime.now())
+        ? 'Updated $time'
+        : 'Updated ${localizations.formatShortMonthDay(date)}, $time';
+  }
 
   @override
   Widget build(BuildContext context) {
-    final headerStyle = Theme.of(context).textTheme.titleSmall;
-    Widget cell(Widget child) => Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-          // Scale down rather than overflow so every column stays visible.
-          child: Center(child: FittedBox(fit: BoxFit.scaleDown, child: child)),
-        );
-
-    return Table(
-      defaultVerticalAlignment: TableCellVerticalAlignment.middle,
-      border: TableBorder(
-        horizontalInside: BorderSide(color: Theme.of(context).dividerColor),
-      ),
+    final text = Theme.of(context).textTheme;
+    final c = carPark;
+    // Text and background are paired for contrast; the bar has its own shade.
+    final (label, icon, foreground, background, bar) = switch (c.availability) {
+      Availability.available => (
+          'Available',
+          Icons.check_circle,
+          Colors.green.shade900,
+          Colors.green.shade100,
+          Colors.green.shade700,
+        ),
+      Availability.almostFull => (
+          'Almost Full',
+          Icons.warning_rounded,
+          const Color(0xFF7A3E00),
+          Colors.orange.shade100,
+          Colors.orange.shade800,
+        ),
+      Availability.full => (
+          'Full',
+          Icons.cancel,
+          Colors.red.shade900,
+          Colors.red.shade100,
+          Colors.red.shade700,
+        ),
+    };
+    // Names such as "Hills Showground" do not say which suburb they are in.
+    final suburb = c.name.contains(c.suburb) ? null : c.suburb;
+    final updated = _updated(context, c.messageDate);
+    // With large text there is no room for the count beside the name.
+    final stacked = MediaQuery.textScalerOf(context).scale(10) > 13;
+    final details = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        TableRow(children: [
-          if (showCarPark) cell(Text('Car park', style: headerStyle)),
-          cell(Text('Available / Spaces', style: headerStyle)),
-          cell(Text('Status', style: headerStyle)),
-        ]),
-        for (final c in carParks)
-          TableRow(children: [
-            if (showCarPark) cell(Text(labels[c.facilityId] ?? c.suburb)),
-            cell(Row(mainAxisSize: MainAxisSize.min, children: [
-              _NumberBadge(text: '${c.available}', color: Colors.green.shade100),
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 6),
-                child: Text('/'),
-              ),
-              _NumberBadge(text: '${c.spots}', color: Colors.grey.shade300),
-            ])),
-            cell(_StatusChip(availability: c.availability)),
-          ]),
+        Text(c.name, style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+        if (suburb != null) Text(suburb, style: text.bodySmall),
+        const SizedBox(height: 8),
+        _StatusChip(
+          label: label,
+          icon: icon,
+          foreground: foreground,
+          background: background,
+        ),
       ],
     );
-  }
-}
+    Widget count(CrossAxisAlignment alignment) => Column(
+          crossAxisAlignment: alignment,
+          children: [
+            Text(
+              '${c.available}',
+              style: text.headlineLarge?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            Text('of ${c.spots} free', style: text.bodySmall),
+          ],
+        );
 
-class _NumberBadge extends StatelessWidget {
-  const _NumberBadge({required this.text, required this.color});
-
-  final String text;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(6)),
-      child: Text(
-        text,
-        style: const TextStyle(color: Colors.black87, fontWeight: FontWeight.w600),
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      // Screen readers announce the card as a single sentence.
+      child: Semantics(
+        label: [
+          c.name,
+          ?suburb,
+          '${c.available} of ${c.spots} spaces available',
+          label,
+          ?updated,
+        ].join(', '),
+        excludeSemantics: true,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (stacked) ...[
+                details,
+                const SizedBox(height: 8),
+                count(CrossAxisAlignment.start),
+              ] else
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: details),
+                    const SizedBox(width: 12),
+                    count(CrossAxisAlignment.end),
+                  ],
+                ),
+              const SizedBox(height: 12),
+              // How full the car park is.
+              LinearProgressIndicator(
+                value: 1 - c.available / c.spots,
+                minHeight: 6,
+                borderRadius: BorderRadius.circular(3),
+                color: bar,
+                backgroundColor: Colors.grey.shade300,
+              ),
+              if (updated != null) ...[
+                const SizedBox(height: 8),
+                Text(updated, style: text.bodySmall),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }
 }
 
 class _StatusChip extends StatelessWidget {
-  const _StatusChip({required this.availability});
+  const _StatusChip({
+    required this.label,
+    required this.icon,
+    required this.foreground,
+    required this.background,
+  });
 
-  final Availability availability;
+  final String label;
+  final IconData icon;
+  final Color foreground;
+  final Color background;
 
   @override
   Widget build(BuildContext context) {
-    final (label, color) = switch (availability) {
-      Availability.available => ('Available', Colors.green),
-      Availability.almostFull => ('Almost Full', Colors.orange),
-      Availability.full => ('Full', Colors.red),
-    };
-    return Text(label, style: TextStyle(color: color, fontWeight: FontWeight.w600));
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(12)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 16, color: foreground),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(label, style: TextStyle(color: foreground, fontWeight: FontWeight.w600)),
+          ),
+        ],
+      ),
+    );
   }
 }
 
-class _ErrorView extends StatelessWidget {
-  const _ErrorView({required this.message, required this.onRetry});
+/// A centred message, such as an error, with a button to try again.
+class _MessageView extends StatelessWidget {
+  const _MessageView({required this.message, required this.onRetry});
 
   final String message;
   final VoidCallback onRetry;

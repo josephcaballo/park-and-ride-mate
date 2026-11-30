@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:geolocator/geolocator.dart';
 
 typedef LatLng = ({double lat, double lng});
@@ -30,7 +32,15 @@ class LocationService {
       );
     }
 
-    final position = await Geolocator.getCurrentPosition();
+    final Position position;
+    try {
+      // Give up eventually: nothing can be shown until a position arrives.
+      position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(timeLimit: Duration(seconds: 15)),
+      );
+    } on TimeoutException {
+      throw LocationException('Could not find your location. Please try again.');
+    }
     return (lat: position.latitude, lng: position.longitude);
   }
 }

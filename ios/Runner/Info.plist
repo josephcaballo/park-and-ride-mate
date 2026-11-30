@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Your location is used to show the distance and travel time to the selected suburb's Park&amp;Ride car parks.</string>
+	<string>Your location is used to show Park&amp;Ride car parks within 20 km of you and their distance.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>
