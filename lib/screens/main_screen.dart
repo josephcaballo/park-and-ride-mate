@@ -1,15 +1,21 @@
 import 'package:flutter/material.dart';
 
 import '../brand.dart';
+import '../services/car_park_api.dart';
+import '../services/car_park_feed.dart';
+import '../services/favourites.dart';
+import '../services/location_service.dart';
 import 'car_park_screen.dart';
 import 'coming_soon_screen.dart';
+import 'favourites_screen.dart';
 
 /// The app's pages, switched with a navigation bar at the bottom.
 class MainScreen extends StatefulWidget {
-  const MainScreen({super.key, this.home});
+  const MainScreen({super.key, this.api, this.locationService});
 
-  /// Overridable for tests.
-  final Widget? home;
+  /// Injectable for tests.
+  final CarParkApi? api;
+  final LocationService? locationService;
 
   @override
   State<MainScreen> createState() => _MainScreenState();
@@ -22,9 +28,20 @@ class _MainScreenState extends State<MainScreen> {
   /// scrolling reach only the page on screen.
   final _hiddenScroll = ScrollController();
 
+  late final _feed = CarParkFeed(widget.api ?? CarParkApi());
+  final _favourites = Favourites();
+
+  @override
+  void initState() {
+    super.initState();
+    _favourites.load();
+  }
+
   @override
   void dispose() {
     _hiddenScroll.dispose();
+    _feed.dispose();
+    _favourites.dispose();
     super.dispose();
   }
 
@@ -44,12 +61,12 @@ class _MainScreenState extends State<MainScreen> {
   @override
   Widget build(BuildContext context) {
     final pages = [
-      widget.home ?? const CarParkScreen(),
-      const ComingSoonScreen(
-        title: 'Favourites',
-        icon: Icons.favorite_border,
-        message: 'Saving favourite car parks is not available yet.',
+      CarParkScreen(
+        feed: _feed,
+        favourites: _favourites,
+        locationService: widget.locationService,
       ),
+      FavouritesScreen(feed: _feed, favourites: _favourites),
       const ComingSoonScreen(
         title: 'Settings',
         icon: Icons.settings_outlined,

@@ -15,8 +15,11 @@ South Wales, using live data from the Transport for NSW (TfNSW) Car Park API.
   bar and the time of the reading.
 - **Refresh:** pull down on the list or tap the refresh button. Data does not
   refresh on a timer.
-- **Navigation bar:** Home, Favourites and Settings. Favourites and Settings are
-  placeholders for now. On Android, Back returns to Home before leaving the app.
+- **Favourites:** tap the heart on a card to list it on the Favourites page,
+  however far away it is. Touch and hold a card there to move it. Favourites
+  and their order are saved on the device.
+- **Navigation bar:** Home, Favourites and Settings. Settings is a placeholder
+  for now. On Android, Back returns to Home before leaving the app.
 
 ### Status colours
 
@@ -95,8 +98,11 @@ Android and iOS.
 
 - `lib/main.dart` – entry point
 - `lib/models/` – car park data and availability rules
-- `lib/screens/` – the navigation bar, car park screen, search box and cards
-- `lib/services/` – Car Park API client, device location and routing
+- `lib/brand.dart` – shared brand colours
+- `lib/screens/` – the navigation bar, pages and search box
+- `lib/widgets/` – car park cards and messages
+- `lib/services/` – Car Park API client, shared data, favourites, device
+  location and routing
 - `test/` – widget and unit tests
 - `android/`, `ios/` – platform runners
 

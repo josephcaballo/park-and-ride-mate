@@ -4,14 +4,33 @@ import 'package:geolocator/geolocator.dart';
 import '../brand.dart';
 import '../models/car_park.dart';
 import '../services/car_park_api.dart';
+import '../services/car_park_feed.dart';
+import '../services/favourites.dart';
 import '../services/location_service.dart';
 import '../services/route_service.dart';
+import '../widgets/car_park_card.dart';
+import '../widgets/message_view.dart';
 
 class CarParkScreen extends StatefulWidget {
-  const CarParkScreen({super.key, this.api, this.locationService, this.routeService});
+  const CarParkScreen({
+    super.key,
+    this.api,
+    this.feed,
+    this.favourites,
+    this.locationService,
+    this.routeService,
+  });
+
+  /// Injectable for tests. Not used if there is a [feed].
+  final CarParkApi? api;
+
+  /// The car park data, if it is shared with other pages.
+  final CarParkFeed? feed;
+
+  /// If given, each card can be marked as a favourite.
+  final Favourites? favourites;
 
   /// Injectable for tests.
-  final CarParkApi? api;
   final LocationService? locationService;
   final RouteService? routeService;
 
@@ -24,7 +43,7 @@ class _CarParkScreenState extends State<CarParkScreen> {
   /// user are shown.
   static const _radiusKm = 20;
 
-  late final CarParkApi _api = widget.api ?? CarParkApi();
+  late final CarParkFeed _feed = widget.feed ?? CarParkFeed(widget.api ?? CarParkApi());
   late final LocationService _location = widget.locationService ?? LocationService();
   // late final RouteService _routes = widget.routeService ?? RouteService();
   late Future<List<CarPark>> _future;
@@ -54,6 +73,7 @@ class _CarParkScreenState extends State<CarParkScreen> {
     // Started separately so that searching need not wait for the location.
     // A failure is shown by the FutureBuilder, which may not be listening yet.
     _future = _load()..ignore();
+    _feed.addListener(_showLatest);
     _updateLocation();
     // Not onResume, which also follows the closing of a permission prompt.
     _lifecycle = AppLifecycleListener(
@@ -66,12 +86,21 @@ class _CarParkScreenState extends State<CarParkScreen> {
   @override
   void dispose() {
     _lifecycle.dispose();
+    _feed.removeListener(_showLatest);
+    if (widget.feed == null) _feed.dispose();
     super.dispose();
   }
 
-  void _reload() {
+  /// Follows a refresh of the data, whichever page asked for it.
+  void _showLatest() {
     setState(() {
       _future = _load()..ignore();
+    });
+  }
+
+  void _reload() {
+    _feed.refresh();
+    setState(() {
       _updateLocation();
     });
   }
@@ -120,7 +149,7 @@ class _CarParkScreenState extends State<CarParkScreen> {
 
   /// Every car park, whether or not the location is known yet.
   Future<List<CarPark>> _load() async {
-    final carParks = await _api.fetchAll();
+    final carParks = await _feed.latest;
     _carParks = carParks;
     // Keep the search only if it still matches.
     final search = _search;
@@ -241,7 +270,7 @@ class _CarParkScreenState extends State<CarParkScreen> {
             return const Center(child: CircularProgressIndicator());
           }
           if (snapshot.hasError) {
-            return _MessageView(message: '${snapshot.error}', onRetry: _reload);
+            return MessageView(message: '${snapshot.error}', onRetry: _reload);
           }
           return _buildContent(snapshot.requireData);
         },
@@ -298,21 +327,13 @@ class _CarParkScreenState extends State<CarParkScreen> {
       // Only the location is retried, so the search box stays in place.
       onRetry: _locationError != null ? () => setState(() { _updateLocation(); }) : null,
     );
-    const disclaimer = Padding(
-      padding: EdgeInsets.all(12),
-      child: Text(
-        '* Estimated availability; may differ from actual parking.',
-        textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 12),
-      ),
-    );
+    const disclaimer = EstimateDisclaimer();
 
     return LayoutBuilder(
       builder: (context, constraints) {
         // When height is short (keyboard open, landscape or large text), only
         // the search box stays put and everything else scrolls.
-        final textScale = MediaQuery.textScalerOf(context).scale(10) / 10;
-        final compact = constraints.maxHeight < 400 * textScale;
+        final compact = isShortPage(context, constraints);
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -343,7 +364,7 @@ class _CarParkScreenState extends State<CarParkScreen> {
                     for (final carPark in visible)
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: _CarParkCard(carPark: carPark),
+                        child: CarParkCard(carPark: carPark, favourites: widget.favourites),
                       ),
                     if (compact) disclaimer,
                   ],
@@ -621,210 +642,6 @@ class _TravelInfo extends StatelessWidget {
             //   ),
         ]);
       },
-    );
-  }
-}
-
-class _CarParkCard extends StatelessWidget {
-  const _CarParkCard({required this.carPark});
-
-  final CarPark carPark;
-
-  /// "Updated 6:06 PM", with the date too if the reading is not from today.
-  static String? _updated(BuildContext context, String? messageDate) {
-    final date = DateTime.tryParse(messageDate ?? '');
-    if (date == null) return null;
-    final localizations = MaterialLocalizations.of(context);
-    final time = localizations.formatTimeOfDay(
-      TimeOfDay.fromDateTime(date),
-      alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
-    );
-    return DateUtils.isSameDay(date, DateTime.now())
-        ? 'Updated $time'
-        : 'Updated ${localizations.formatShortMonthDay(date)}, $time';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final c = carPark;
-    // One colour band for the count, bar and chip. The accent is used for the
-    // count and bar; the chip's text and background are paired for contrast.
-    final (accent, foreground, background) = switch (c.spaceLevel) {
-      SpaceLevel.plenty => (
-          Colors.green.shade800,
-          Colors.green.shade900,
-          Colors.green.shade100,
-        ),
-      SpaceLevel.limited => (
-          Colors.orange.shade900,
-          const Color(0xFF7A3E00),
-          Colors.orange.shade100,
-        ),
-      SpaceLevel.scarce => (
-          Colors.red.shade800,
-          Colors.red.shade900,
-          Colors.red.shade100,
-        ),
-      SpaceLevel.unknown => (
-          Colors.grey.shade700,
-          Colors.grey.shade900,
-          Colors.grey.shade300,
-        ),
-    };
-    // The red band tells a full car park apart from an almost full one.
-    final (label, icon) = switch (c.spaceLevel) {
-      SpaceLevel.plenty => ('Available', Icons.check_circle),
-      SpaceLevel.limited => ('Filling Up', Icons.timelapse),
-      SpaceLevel.scarce when c.availability == Availability.full => ('Full', Icons.cancel),
-      SpaceLevel.scarce => ('Almost Full', Icons.warning_rounded),
-      SpaceLevel.unknown => ('No Data', Icons.help),
-    };
-    // Names such as "Hills Showground" do not say which suburb they are in.
-    final suburb = c.name.contains(c.suburb) ? null : c.suburb;
-    final updated = _updated(context, c.messageDate);
-    final available = c.available;
-    // With large text there is no room for the count beside the name.
-    final stacked = MediaQuery.textScalerOf(context).scale(10) > 13;
-    final details = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(c.name, style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-        if (suburb != null) Text(suburb, style: text.bodySmall),
-        const SizedBox(height: 8),
-        _StatusChip(
-          label: label,
-          icon: icon,
-          foreground: foreground,
-          background: background,
-        ),
-      ],
-    );
-    Widget count(CrossAxisAlignment alignment) => Column(
-          crossAxisAlignment: alignment,
-          children: [
-            Text(
-              available == null ? '–' : '$available',
-              style: text.headlineLarge?.copyWith(
-                color: accent,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            Text(
-              available == null ? '${c.spots} spaces' : 'of ${c.spots} free',
-              style: text.bodySmall,
-            ),
-          ],
-        );
-
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      // Screen readers announce the card as a single sentence.
-      child: Semantics(
-        label: [
-          c.name,
-          ?suburb,
-          available == null
-              ? '${c.spots} spaces, availability unknown'
-              : '$available of ${c.spots} spaces available',
-          label,
-          ?updated,
-        ].join(', '),
-        excludeSemantics: true,
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (stacked) ...[
-                details,
-                const SizedBox(height: 8),
-                count(CrossAxisAlignment.start),
-              ] else
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: details),
-                    const SizedBox(width: 12),
-                    count(CrossAxisAlignment.end),
-                  ],
-                ),
-              const SizedBox(height: 12),
-              // How full the car park is.
-              LinearProgressIndicator(
-                // Empty, not animating, when there is nothing to show.
-                value: available == null ? 0 : 1 - available / c.spots,
-                minHeight: 6,
-                borderRadius: BorderRadius.circular(3),
-                color: accent,
-                backgroundColor: Colors.grey.shade300,
-              ),
-              if (updated != null) ...[
-                const SizedBox(height: 8),
-                Text(updated, style: text.bodySmall),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _StatusChip extends StatelessWidget {
-  const _StatusChip({
-    required this.label,
-    required this.icon,
-    required this.foreground,
-    required this.background,
-  });
-
-  final String label;
-  final IconData icon;
-  final Color foreground;
-  final Color background;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(12)),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 16, color: foreground),
-          const SizedBox(width: 4),
-          Flexible(
-            child: Text(label, style: TextStyle(color: foreground, fontWeight: FontWeight.w600)),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// A centred message, such as an error, with a button to try again.
-class _MessageView extends StatelessWidget {
-  const _MessageView({required this.message, required this.onRetry});
-
-  final String message;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      // Scrolls if large text or a short screen leaves too little height.
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(message, textAlign: TextAlign.center),
-            const SizedBox(height: 16),
-            FilledButton(onPressed: onRetry, child: const Text('Retry')),
-          ],
-        ),
-      ),
     );
   }
 }
