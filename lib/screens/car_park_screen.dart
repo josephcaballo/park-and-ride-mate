@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 
+import '../brand.dart';
 import '../models/car_park.dart';
 import '../services/car_park_api.dart';
 import '../services/location_service.dart';
@@ -180,11 +181,11 @@ class _CarParkScreenState extends State<CarParkScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: _brandBlue,
+        backgroundColor: brandBlue,
         foregroundColor: Colors.white,
         bottom: const PreferredSize(
           preferredSize: Size.fromHeight(3),
-          child: ColoredBox(color: _brandAccent, child: SizedBox(height: 3, width: double.infinity)),
+          child: ColoredBox(color: brandAccent, child: SizedBox(height: 3, width: double.infinity)),
         ),
         title: Row(
           mainAxisSize: MainAxisSize.min,
@@ -205,7 +206,7 @@ class _CarParkScreenState extends State<CarParkScreen> {
                       ),
                       children: const [
                         TextSpan(text: 'Park'),
-                        TextSpan(text: '&', style: TextStyle(color: _brandAccent)),
+                        TextSpan(text: '&', style: TextStyle(color: brandAccent)),
                         TextSpan(text: 'Ride'),
                       ],
                     ),
@@ -354,9 +355,6 @@ class _CarParkScreenState extends State<CarParkScreen> {
   }
 }
 
-const _brandBlue = Color(0xFF1565C0);
-const _brandAccent = Color(0xFFFFB300);
-
 /// White "P" tile with an amber train, drawn from built-in icons.
 class _ParkAndRideLogo extends StatelessWidget {
   const _ParkAndRideLogo();
@@ -373,11 +371,11 @@ class _ParkAndRideLogo extends StatelessWidget {
       child: const Stack(
         alignment: Alignment.center,
         children: [
-          Icon(Icons.local_parking, color: _brandBlue, size: 30),
+          Icon(Icons.local_parking, color: brandBlue, size: 30),
           Positioned(
             right: 2,
             bottom: 2,
-            child: Icon(Icons.train, color: _brandAccent, size: 15),
+            child: Icon(Icons.train, color: brandAccent, size: 15),
           ),
         ],
       ),

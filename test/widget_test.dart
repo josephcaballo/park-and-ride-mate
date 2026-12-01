@@ -8,6 +8,7 @@ import 'package:http/testing.dart';
 
 import 'package:peak_to_park_n_ride/models/car_park.dart';
 import 'package:peak_to_park_n_ride/screens/car_park_screen.dart';
+import 'package:peak_to_park_n_ride/screens/main_screen.dart';
 import 'package:peak_to_park_n_ride/services/car_park_api.dart';
 import 'package:peak_to_park_n_ride/services/location_service.dart';
 import 'package:peak_to_park_n_ride/services/route_service.dart';
@@ -753,6 +754,87 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('the navigation bar switches pages and keeps the search', (tester) async {
+    final client = MockClient((request) async => http.Response(
+          jsonEncode([_facility('1', 'Hornsby', 'Hornsby', '100', '1')]),
+          200,
+        ));
+    await tester.pumpWidget(MaterialApp(
+      home: MainScreen(
+        home: CarParkScreen(
+          api: CarParkApi(client: client, apiKey: 'test'),
+          locationService: _FakeLocation(),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    Future<void> open(String label) async {
+      await tester.tap(find.widgetWithText(NavigationDestination, label));
+      await tester.pumpAndSettle();
+    }
+
+    int selected() =>
+        tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex;
+
+    expect(selected(), 0);
+    expect(find.byIcon(Icons.home), findsOneWidget);
+    expect(find.byIcon(Icons.favorite_border), findsOneWidget);
+    expect(find.byIcon(Icons.settings_outlined), findsOneWidget);
+    await _pick(tester, 'Hornsby');
+
+    await open('Favourites');
+    expect(selected(), 1);
+    expect(find.byIcon(Icons.favorite), findsOneWidget);
+    expect(find.text('Saving favourite car parks is not available yet.'), findsOneWidget);
+    expect(find.byType(Card), findsNothing);
+
+    await open('Settings');
+    expect(selected(), 2);
+    expect(find.byIcon(Icons.settings), findsOneWidget);
+    expect(find.text('There are no settings yet.'), findsOneWidget);
+
+    await open('Home');
+    expect(selected(), 0);
+    expect(find.byType(Card), findsOneWidget);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      'Hornsby',
+    );
+  });
+
+  for (final (name, size) in [
+    ('a small screen', const Size(320, 568)),
+    ('landscape', const Size(640, 320)),
+  ]) {
+    testWidgets('every page fits $name with large text', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+      final client = MockClient((request) async => http.Response(
+            jsonEncode([_facility('1', 'Hornsby', 'Hornsby', '100', '1')]),
+            200,
+          ));
+      await tester.pumpWidget(MaterialApp(
+        home: MainScreen(
+          home: CarParkScreen(
+            api: CarParkApi(client: client, apiKey: 'test'),
+            locationService: _FakeLocation(),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      for (final label in ['Favourites', 'Settings', 'Home']) {
+        await tester.tap(find.widgetWithText(NavigationDestination, label));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: label);
+      }
+    });
+  }
 
   testWidgets('refreshing follows the user to a new location', (tester) async {
     final location = _FakeLocation();
