@@ -843,7 +843,8 @@ void main() {
 
   double listOffset(WidgetTester tester) => tester
       .state<ScrollableState>(find.descendant(
-        of: find.byType(ListView, skipOffstage: false),
+        // The car park list, not the search suggestions.
+        of: find.byType(RefreshIndicator, skipOffstage: false),
         matching: find.byType(Scrollable, skipOffstage: false),
         skipOffstage: false,
       ))
@@ -969,6 +970,131 @@ void main() {
     await tester.tap(find.widgetWithText(NavigationDestination, 'Home'));
     await _pumpFrames(tester);
     expect(tester.binding.hasScheduledFrame, isTrue);
+  });
+
+  for (final (name, size, textScale) in [
+    ('landscape', const Size(640, 320), 1.0),
+    ('a small screen with large text', const Size(320, 568), 2.0),
+  ]) {
+    testWidgets('a failed load can be retried in $name', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      tester.view.padding = const FakeViewPadding(top: 24);
+      tester.platformDispatcher.textScaleFactorTestValue = textScale;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+      var requests = 0;
+      final client = MockClient((request) async {
+        requests++;
+        throw http.ClientException(
+          "SocketException: Failed host lookup: 'api.transport.nsw.gov.au' "
+          '(OS Error: No address associated with hostname, errno = 7)',
+          request.url,
+        );
+      });
+      await tester.pumpWidget(MaterialApp(
+        home: MainScreen(
+          home: CarParkScreen(
+            api: CarParkApi(client: client, apiKey: 'test'),
+            locationService: _FakeLocation(),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      final retry = find.widgetWithText(FilledButton, 'Retry');
+      await tester.ensureVisible(retry);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(retry).bottom,
+        lessThanOrEqualTo(tester.getTopLeft(find.byType(NavigationBar)).dy),
+      );
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      expect(requests, 2);
+    });
+  }
+
+  testWidgets('the list keeps its place when the layout changes', (tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await _pumpMain(tester, many);
+
+    await tester.drag(find.byType(ListView), const Offset(0, -600));
+    await tester.pumpAndSettle();
+    final scrolled = listOffset(tester);
+    expect(scrolled, greaterThan(0));
+
+    // Rotated while another page is shown, and back again.
+    for (final size in const [Size(800, 400), Size(400, 800)]) {
+      await _open(tester, 'Settings');
+      tester.view.physicalSize = size;
+      await tester.pumpAndSettle();
+      await _open(tester, 'Home');
+      expect(listOffset(tester), scrolled, reason: '$size');
+    }
+
+    // The keyboard shortens the page too.
+    await tester.tap(find.byType(TextField));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 350);
+    await tester.pumpAndSettle();
+    expect(listOffset(tester), scrolled);
+  });
+
+  for (final (name, size, keyboard) in [
+    ('the navigation bar', const Size(800, 360), 0.0),
+    ('the keyboard', const Size(800, 360), 200.0),
+  ]) {
+    testWidgets('search suggestions stop above $name', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await _pumpMain(tester, many);
+
+      await tester.tap(find.byType(TextField));
+      tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+      await tester.pumpAndSettle();
+
+      final list = find.descendant(of: _suggestionList, matching: find.byType(ListView));
+      final limit = keyboard > 0
+          ? size.height - keyboard
+          : tester.getTopLeft(find.byType(NavigationBar)).dy;
+      expect(tester.getRect(list).bottom, lessThanOrEqualTo(limit));
+      expect(tester.takeException(), isNull);
+
+      // A tap on the navigation bar reaches it, not a suggestion underneath.
+      if (keyboard == 0) {
+        await _open(tester, 'Settings');
+        expect(_selectedPage(tester), 2);
+      }
+    });
+  }
+
+  testWidgets('search results are announced only while Home is shown', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await _pumpMain(tester, [_facility('1', 'Hornsby', 'Hornsby', '100', '1')]);
+    List<String> announced() =>
+        [for (final a in tester.takeAnnouncements()) a.message];
+
+    await tester.tap(find.byType(TextField));
+    await tester.enterText(find.byType(TextField), 'zzz');
+    await tester.pumpAndSettle();
+    expect(announced(), contains('No results found'));
+
+    tester.widget<NavigationBar>(find.byType(NavigationBar)).onDestinationSelected!(2);
+    await tester.pumpAndSettle();
+    expect(announced(), isEmpty);
+
+    await _open(tester, 'Home');
+    await tester.tap(find.byType(TextField));
+    await tester.enterText(find.byType(TextField), 'zzz');
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Hor');
+    await tester.pumpAndSettle();
+    expect(announced(), contains('Search results found'));
+    semantics.dispose();
   });
 
   testWidgets('refreshing follows the user to a new location', (tester) async {

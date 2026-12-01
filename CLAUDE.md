@@ -57,6 +57,8 @@ State is held in `StatefulWidget`s; there is no state management or routing pack
 - A `Future` that may fail before `FutureBuilder` listens needs `..ignore()`.
 - `setState` callbacks must not return a `Future`; use a block body.
 - Hidden pages get a different `PrimaryScrollController`, not `PrimaryScrollController.none`, which rebuilds the list and loses its scroll position.
+- The pages sit in their own `Overlay`, so that search suggestions stop above the navigation bar.
+- The `ValueKey` on the results `Expanded` keeps the list's scroll position when the layout turns compact or back.
 
 ## Testing
 

@@ -52,7 +52,8 @@ class _CarParkScreenState extends State<CarParkScreen> {
   void initState() {
     super.initState();
     // Started separately so that searching need not wait for the location.
-    _future = _load();
+    // A failure is shown by the FutureBuilder, which may not be listening yet.
+    _future = _load()..ignore();
     _updateLocation();
     // Not onResume, which also follows the closing of a permission prompt.
     _lifecycle = AppLifecycleListener(
@@ -70,7 +71,7 @@ class _CarParkScreenState extends State<CarParkScreen> {
 
   void _reload() {
     setState(() {
-      _future = _load();
+      _future = _load()..ignore();
       _updateLocation();
     });
   }
@@ -327,6 +328,8 @@ class _CarParkScreenState extends State<CarParkScreen> {
             ),
             if (!compact) info,
             Expanded(
+              // Keeps the scroll position when the widgets around it come and go.
+              key: const ValueKey('results'),
               child: RefreshIndicator(
                 onRefresh: () async {
                   _reload();
@@ -423,7 +426,7 @@ class _SearchField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Autocomplete<String>(
+    final autocomplete = Autocomplete<String>(
       initialValue: TextEditingValue(text: selected ?? ''),
       optionsMaxHeight: 300,
       optionsBuilder: (value) => _suggestions(value.text),
@@ -487,6 +490,14 @@ class _SearchField extends StatelessWidget {
           ),
         );
       },
+    );
+    final media = MediaQuery.of(context);
+    return MediaQuery(
+      // Restoring the text of a hidden page must not announce search results.
+      data: media.copyWith(
+        supportsAnnounce: media.supportsAnnounce && Visibility.of(context),
+      ),
+      child: autocomplete,
     );
   }
 }
@@ -802,7 +813,8 @@ class _MessageView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Padding(
+      // Scrolls if large text or a short screen leaves too little height.
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
