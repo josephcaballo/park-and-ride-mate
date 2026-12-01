@@ -1,11 +1,16 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 import 'package:peak_to_park_n_ride/models/car_park.dart';
 import 'package:peak_to_park_n_ride/screens/car_park_screen.dart';
@@ -85,6 +90,38 @@ class _FakeRoutes extends RouteService {
       const TravelEstimate(meters: 12300, seconds: 1080, isRoute: true);
 }
 
+/// Device storage that can be made to fail.
+final class _FlakyStorage extends InMemorySharedPreferencesAsync {
+  _FlakyStorage() : super.empty();
+
+  bool failReads = false;
+  bool failWrites = false;
+
+  /// While set, reads wait for it.
+  Completer<void>? holdReads;
+  int reads = 0;
+
+  @override
+  Future<List<String>?> getStringList(String key, SharedPreferencesOptions options) async {
+    reads++;
+    if (failReads) throw PlatformException(code: 'read');
+    final value = await super.getStringList(key, options);
+    final copy = value == null ? null : [...value];
+    await holdReads?.future;
+    return copy;
+  }
+
+  @override
+  Future<bool> setStringList(
+    String key,
+    List<String> value,
+    SharedPreferencesOptions options,
+  ) async {
+    if (failWrites) throw PlatformException(code: 'write');
+    return super.setStringList(key, value, options);
+  }
+}
+
 /// The search box's suggestion list.
 final _suggestionList = find.byType(AutocompleteHighlightedOption);
 
@@ -131,10 +168,8 @@ Future<void> _pumpMain(
   final client = MockClient((request) async => http.Response(jsonEncode(facilities), 200));
   await tester.pumpWidget(MaterialApp(
     home: MainScreen(
-      home: CarParkScreen(
-        api: CarParkApi(client: client, apiKey: 'test'),
-        locationService: location ?? _FakeLocation(),
-      ),
+      api: CarParkApi(client: client, apiKey: 'test'),
+      locationService: location ?? _FakeLocation(),
     ),
   ));
   if (settle) {
@@ -161,6 +196,11 @@ Future<void> _pick(WidgetTester tester, String suburb) async {
 }
 
 void main() {
+  /// Stands in for the device's storage, which starts empty for each test.
+  setUp(() {
+    SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty();
+  });
+
   test('availability follows TfNSW formula and thresholds', () {
     CarPark make(String spots, String total) =>
         CarPark.fromJson(_facility('1', 'A', 'S', spots, total));
@@ -792,14 +832,16 @@ void main() {
 
     expect(_selectedPage(tester), 0);
     expect(find.byIcon(Icons.home), findsOneWidget);
-    expect(find.byIcon(Icons.favorite_border), findsOneWidget);
+    Finder inBar(IconData icon) =>
+        find.descendant(of: find.byType(NavigationBar), matching: find.byIcon(icon));
+    expect(inBar(Icons.favorite_border), findsOneWidget);
     expect(find.byIcon(Icons.settings_outlined), findsOneWidget);
     await _pick(tester, 'Hornsby');
 
     await _open(tester, 'Favourites');
     expect(_selectedPage(tester), 1);
-    expect(find.byIcon(Icons.favorite), findsOneWidget);
-    expect(find.text('Saving favourite car parks is not available yet.'), findsOneWidget);
+    expect(inBar(Icons.favorite), findsOneWidget);
+    expect(find.textContaining('No favourites added.'), findsOneWidget);
     expect(find.byType(Card), findsNothing);
 
     await _open(tester, 'Settings');
@@ -994,10 +1036,8 @@ void main() {
       });
       await tester.pumpWidget(MaterialApp(
         home: MainScreen(
-          home: CarParkScreen(
-            api: CarParkApi(client: client, apiKey: 'test'),
-            locationService: _FakeLocation(),
-          ),
+          api: CarParkApi(client: client, apiKey: 'test'),
+          locationService: _FakeLocation(),
         ),
       ));
       await tester.pumpAndSettle();
@@ -1095,6 +1135,727 @@ void main() {
     await tester.pumpAndSettle();
     expect(announced(), contains('Search results found'));
     semantics.dispose();
+  });
+
+  group('favourites', () {
+    final three = [
+      _facility('1', 'Hornsby', 'Hornsby', '100', '1'),
+      _facility('2', 'Penrith', 'Penrith', '100', '2'),
+      // Too far away to be listed on Home without a search.
+      _facility('3', 'Kiama', 'Kiama', '42', '6', latitude: '-34.67', longitude: '150.85'),
+    ];
+
+    Finder heart(String name, {bool marked = false}) => find.byTooltip(
+          marked ? 'Remove $name from favourites' : 'Add $name to favourites',
+        );
+
+    Future<void> tap(WidgetTester tester, Finder finder) async {
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    /// The names on the cards shown, from the top down.
+    List<String> order(WidgetTester tester) {
+      final names = [
+        for (final name in ['Hornsby', 'Penrith', 'Kiama'])
+          if (find.widgetWithText(Card, name).evaluate().isNotEmpty) name,
+      ];
+      double top(String name) => tester.getTopLeft(find.widgetWithText(Card, name)).dy;
+      return names..sort((a, b) => top(a).compareTo(top(b)));
+    }
+
+    Future<List<String>?> saved() =>
+        SharedPreferencesAsync().getStringList('favourite_car_parks');
+
+    /// Touches and holds a card, then drags it [distance] down the page.
+    Future<void> holdAndDrag(WidgetTester tester, String name, double distance) async {
+      final gesture = await tester.startGesture(tester.getCenter(find.text(name).last));
+      await tester.pump(kLongPressTimeout + const Duration(milliseconds: 100));
+      for (var i = 0; i < 10; i++) {
+        await gesture.moveBy(Offset(0, distance / 10));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+    }
+
+    /// Marks all three, in the order given, and opens Favourites.
+    Future<void> markAll(WidgetTester tester) async {
+      await tap(tester, heart('Hornsby'));
+      await tap(tester, heart('Penrith'));
+      await _pick(tester, 'Kiama');
+      await tap(tester, heart('Kiama'));
+      await _open(tester, 'Favourites');
+    }
+
+    testWidgets('a marked card is listed, however far away', (tester) async {
+      await _pumpMain(tester, three);
+      expect(heart('Hornsby'), findsOneWidget);
+
+      await _pick(tester, 'Kiama');
+      await tap(tester, heart('Kiama'));
+      expect(heart('Kiama', marked: true), findsOneWidget);
+
+      await _open(tester, 'Favourites');
+      expect(order(tester), ['Kiama']);
+      expect(find.text('36'), findsOneWidget);
+      expect(await saved(), ['3']);
+    });
+
+    testWidgets('unmarking on either page removes the card', (tester) async {
+      await _pumpMain(tester, three);
+      await tap(tester, heart('Hornsby'));
+      await tap(tester, heart('Penrith'));
+      await _open(tester, 'Favourites');
+      expect(order(tester), ['Hornsby', 'Penrith']);
+
+      await tap(tester, heart('Hornsby', marked: true));
+      expect(order(tester), ['Penrith']);
+      await _open(tester, 'Home');
+      expect(heart('Hornsby'), findsOneWidget);
+
+      await tap(tester, heart('Penrith', marked: true));
+      await _open(tester, 'Favourites');
+      expect(find.byType(Card), findsNothing);
+      expect(find.textContaining('No favourites added.'), findsOneWidget);
+      expect(await saved(), isEmpty);
+    });
+
+    testWidgets('touching and holding a card moves it', (tester) async {
+      tester.view.physicalSize = const Size(400, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await _pumpMain(tester, three);
+      await markAll(tester);
+      expect(order(tester), ['Hornsby', 'Penrith', 'Kiama']);
+      final height = tester.getSize(find.widgetWithText(Card, 'Hornsby')).height;
+
+      // Down to the bottom.
+      await holdAndDrag(tester, 'Hornsby', height * 2.5);
+      expect(order(tester), ['Penrith', 'Kiama', 'Hornsby']);
+      expect(await saved(), ['2', '3', '1']);
+
+      // And back up to the top.
+      await holdAndDrag(tester, 'Hornsby', -height * 2.5);
+      expect(order(tester), ['Hornsby', 'Penrith', 'Kiama']);
+
+      // A quick swipe scrolls without moving anything.
+      await tester.drag(find.text('Hornsby').last, Offset(0, height * 2));
+      await tester.pumpAndSettle();
+      expect(order(tester), ['Hornsby', 'Penrith', 'Kiama']);
+    });
+
+    testWidgets('are kept with their order when the app restarts', (tester) async {
+      await SharedPreferencesAsync().setStringList('favourite_car_parks', ['3', '1']);
+      await _pumpMain(tester, three);
+      expect(heart('Hornsby', marked: true), findsOneWidget);
+      expect(heart('Penrith'), findsOneWidget);
+
+      await _open(tester, 'Favourites');
+      expect(order(tester), ['Kiama', 'Hornsby']);
+    });
+
+    testWidgets('one missing from the data keeps its place', (tester) async {
+      tester.view.physicalSize = const Size(400, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await SharedPreferencesAsync()
+          .setStringList('favourite_car_parks', ['1', 'gone', '2']);
+      await _pumpMain(tester, three);
+      await _open(tester, 'Favourites');
+      expect(order(tester), ['Hornsby', 'Penrith']);
+
+      await holdAndDrag(tester, 'Penrith', -250);
+      expect(order(tester), ['Penrith', 'Hornsby']);
+      expect(await saved(), ['2', 'gone', '1']);
+    });
+
+    testWidgets('refreshing either page updates both', (tester) async {
+      var occupied = 1;
+      var requests = 0;
+      final client = MockClient((request) async {
+        requests++;
+        return http.Response(
+          jsonEncode([_facility('1', 'Hornsby', 'Hornsby', '100', '$occupied')]),
+          200,
+        );
+      });
+      await tester.pumpWidget(MaterialApp(
+        home: MainScreen(
+          api: CarParkApi(client: client, apiKey: 'test'),
+          locationService: _FakeLocation(),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      await tap(tester, heart('Hornsby'));
+      await _open(tester, 'Favourites');
+      // The pages share one request.
+      expect(requests, 1);
+
+      occupied = 40;
+      await tap(tester, find.byTooltip('Refresh'));
+      expect(find.text('60'), findsOneWidget);
+      await _open(tester, 'Home');
+      expect(find.text('60'), findsOneWidget);
+
+      occupied = 70;
+      await tap(tester, find.byTooltip('Refresh'));
+      await _open(tester, 'Favourites');
+      expect(find.text('30'), findsOneWidget);
+
+      occupied = 90;
+      await tester.fling(find.byType(Card), const Offset(0, 400), 1000);
+      await tester.pumpAndSettle();
+      expect(find.text('10'), findsOneWidget);
+      expect(requests, 4);
+    });
+
+    testWidgets('a failed load can be retried from Favourites', (tester) async {
+      await SharedPreferencesAsync().setStringList('favourite_car_parks', ['1']);
+      var online = false;
+      final client = MockClient((request) async => online
+          ? http.Response(jsonEncode(three), 200)
+          : http.Response('', 500));
+      await tester.pumpWidget(MaterialApp(
+        home: MainScreen(
+          api: CarParkApi(client: client, apiKey: 'test'),
+          locationService: _FakeLocation(),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      await _open(tester, 'Favourites');
+      expect(find.text('Car Park API returned 500.'), findsOneWidget);
+
+      online = true;
+      await tap(tester, find.text('Retry'));
+      expect(order(tester), ['Hornsby']);
+    });
+
+    testWidgets('the footnote sits where it does on Home', (tester) async {
+      await SharedPreferencesAsync().setStringList('favourite_car_parks', ['1']);
+      await _pumpMain(tester, three);
+      final note = find.textContaining('Estimated availability');
+      final inList = find.ancestor(of: note, matching: find.byType(Scrollable));
+
+      final onHome = tester.getRect(note);
+      await _open(tester, 'Favourites');
+      expect(tester.getRect(note), onHome);
+      expect(inList, findsNothing);
+
+      // On a short screen it scrolls with the cards on both pages.
+      tester.view.physicalSize = const Size(800, 360);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpAndSettle();
+      expect(inList, findsOneWidget);
+      await _open(tester, 'Home');
+      // Below the cards, so scrolled into view.
+      await tester.drag(find.byType(ListView), const Offset(0, -1000));
+      await tester.pumpAndSettle();
+      expect(inList, findsOneWidget);
+    });
+
+    testWidgets('the button is announced apart from its card', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await _pumpMain(tester, [three.first]);
+
+      expect(
+        tester.getSemantics(heart('Hornsby')),
+        isSemantics(tooltip: 'Add Hornsby to favourites', isButton: true, hasTapAction: true),
+      );
+      expect(find.bySemanticsLabel(RegExp('^Hornsby, 99 of 100')), findsOneWidget);
+      semantics.dispose();
+    });
+
+    testWidgets('screen readers can move a card from its description', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await SharedPreferencesAsync().setStringList('favourite_car_parks', ['1', '2']);
+      await _pumpMain(tester, three);
+      await _open(tester, 'Favourites');
+
+      final node = tester.getSemantics(find.bySemanticsLabel(RegExp('^Hornsby, 99 of 100')));
+      final actions = {
+        for (final id in node.getSemanticsData().customSemanticsActionIds!)
+          CustomSemanticsAction.getAction(id)!.label: id,
+      };
+      expect(actions.keys, containsAll(['Move down', 'Move to the end']));
+      // The button remains separate.
+      expect(node.getSemanticsData().tooltip, isEmpty);
+      expect(
+        tester.getSemantics(heart('Hornsby', marked: true)),
+        isSemantics(isButton: true, hasTapAction: true),
+      );
+
+      node.owner!.performAction(node.id, SemanticsAction.customAction, actions['Move down']);
+      await tester.pumpAndSettle();
+      expect(order(tester), ['Penrith', 'Hornsby']);
+      expect(await saved(), ['2', '1']);
+      semantics.dispose();
+    });
+
+    testWidgets('refreshing one page leaves the other where it was', (tester) async {
+      tester.view.physicalSize = const Size(400, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await SharedPreferencesAsync()
+          .setStringList('favourite_car_parks', [for (var i = 0; i < 12; i++) '$i']);
+      final many = [
+        for (var i = 0; i < 30; i++)
+          _facility('$i', 'Park $i', 'Suburb $i', '100', '1',
+              latitude: '-33.8', longitude: '151.0'),
+      ];
+      Completer<void>? hold;
+      final client = MockClient((request) async {
+        await hold?.future;
+        return http.Response(jsonEncode(many), 200);
+      });
+      await tester.pumpWidget(MaterialApp(
+        home: MainScreen(
+          api: CarParkApi(client: client, apiKey: 'test'),
+          locationService: _FakeLocation(),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      ScrollPosition position() => tester
+          .state<ScrollableState>(find
+              .descendant(of: find.byType(RefreshIndicator), matching: find.byType(Scrollable))
+              .first)
+          .position;
+
+      for (final (page, other) in [('Home', 'Favourites'), ('Favourites', 'Home')]) {
+        await _open(tester, page);
+        position().jumpTo(600);
+        await tester.pumpAndSettle();
+        await _open(tester, other);
+
+        // The cards stay, with a sign of progress, until the data arrives.
+        hold = Completer();
+        await tester.tap(find.byTooltip('Refresh'));
+        await _pumpFrames(tester);
+        expect(find.bySemanticsLabel('Refreshing'), findsOneWidget);
+        expect(find.byType(Card), findsWidgets);
+        hold.complete();
+        await tester.pumpAndSettle();
+        expect(find.bySemanticsLabel('Refreshing'), findsNothing);
+
+        await _open(tester, page);
+        expect(position().pixels, 600, reason: page);
+      }
+    });
+
+    for (final leave in ['Back', 'the navigation bar']) {
+      testWidgets('a card dragged while leaving by $leave stays behind', (tester) async {
+        tester.view.physicalSize = const Size(400, 1000);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await SharedPreferencesAsync()
+            .setStringList('favourite_car_parks', ['1', '2', '3']);
+        await _pumpMain(tester, three);
+        await _open(tester, 'Favourites');
+        final height = tester.getSize(find.widgetWithText(Card, 'Hornsby')).height;
+
+        final gesture = await tester.startGesture(tester.getCenter(find.text('Hornsby').last));
+        await tester.pump(kLongPressTimeout + const Duration(milliseconds: 100));
+        for (var i = 0; i < 10; i++) {
+          await gesture.moveBy(Offset(0, height * 0.25));
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        if (leave == 'Back') {
+          await tester.binding.handlePopRoute();
+        } else {
+          await tester.tap(find.widgetWithText(NavigationDestination, 'Home'), pointer: 7);
+        }
+        await tester.pumpAndSettle();
+        await gesture.up();
+        await tester.pumpAndSettle();
+        // Home lists Hornsby and Penrith once each, with nothing floating over it.
+        expect(_selectedPage(tester), 0);
+        expect(find.text('Hornsby'), findsOneWidget);
+
+        await _open(tester, 'Favourites');
+        expect(order(tester), ['Penrith', 'Kiama', 'Hornsby']);
+        expect(await saved(), ['2', '3', '1']);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('a heart can retry reading the favourites', (tester) async {
+      final storage = _FlakyStorage();
+      SharedPreferencesAsyncPlatform.instance = storage;
+      await SharedPreferencesAsync().setStringList('favourite_car_parks', ['2']);
+      storage.failReads = true;
+      await _pumpMain(tester, three);
+      expect(tester.takeException(), isA<PlatformException>());
+
+      await tap(tester, heart('Hornsby'));
+      expect(tester.takeException(), isA<PlatformException>());
+      expect(find.textContaining('Could not read your favourites.'), findsOneWidget);
+
+      storage.failReads = false;
+      await tap(tester, heart('Hornsby'));
+      // Added to what was saved, not replacing it.
+      expect(await saved(), ['2', '1']);
+      expect(heart('Hornsby', marked: true), findsOneWidget);
+      expect(heart('Penrith', marked: true), findsOneWidget);
+    });
+
+    testWidgets('a retry does not unmark a saved favourite', (tester) async {
+      final storage = _FlakyStorage();
+      SharedPreferencesAsyncPlatform.instance = storage;
+      await SharedPreferencesAsync().setStringList('favourite_car_parks', ['1']);
+      storage.failReads = true;
+      await _pumpMain(tester, three);
+      expect(tester.takeException(), isA<PlatformException>());
+
+      storage.failReads = false;
+      await tap(tester, heart('Hornsby'));
+      expect(heart('Hornsby', marked: true), findsOneWidget);
+      expect(await saved(), ['1']);
+    });
+
+    for (final change in ['marking', 'moving']) {
+      testWidgets('a failure to save after $change is shown and can be retried',
+          (tester) async {
+        tester.view.physicalSize = const Size(400, 1000);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final storage = _FlakyStorage();
+        SharedPreferencesAsyncPlatform.instance = storage;
+        await SharedPreferencesAsync().setStringList('favourite_car_parks', ['1', '2']);
+        await _pumpMain(tester, three);
+        storage.failWrites = true;
+
+        final List<String> expected;
+        if (change == 'marking') {
+          await tap(tester, heart('Hornsby', marked: true));
+          expected = ['2'];
+        } else {
+          await _open(tester, 'Favourites');
+          await holdAndDrag(tester, 'Hornsby', 250);
+          expected = ['2', '1'];
+        }
+        expect(tester.takeException(), isA<PlatformException>());
+        expect(find.textContaining('Could not save your favourites.'), findsOneWidget);
+        expect(await saved(), ['1', '2']);
+
+        storage.failWrites = false;
+        await tap(tester, find.widgetWithText(SnackBarAction, 'Retry'));
+        expect(await saved(), expected);
+        expect(find.textContaining('Could not save your favourites.'), findsNothing);
+      });
+    }
+
+    testWidgets('refreshing Favourites updates the location without a prompt', (tester) async {
+      final location = _FakeLocation();
+      await _pumpMain(tester, three, location: location);
+      await tap(tester, heart('Hornsby'));
+      await _open(tester, 'Favourites');
+
+      location.position = (lat: -34.68, lng: 150.85);
+      await tap(tester, find.byTooltip('Refresh'));
+      await tester.fling(find.byType(Card), const Offset(0, 400), 1000);
+      await tester.pumpAndSettle();
+      expect(location.prompts, [true, false, false]);
+
+      // Home lists what is near the new position.
+      await _open(tester, 'Home');
+      expect(find.widgetWithText(Card, 'Kiama'), findsOneWidget);
+      expect(find.widgetWithText(Card, 'Hornsby'), findsNothing);
+
+      // A refresh from Home may still prompt.
+      await tap(tester, find.byTooltip('Refresh'));
+      expect(location.prompts, [true, false, false, true]);
+    });
+
+    testWidgets('cards fit a narrow screen with large text', (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+      await SharedPreferencesAsync().setStringList('favourite_car_parks', ['1']);
+
+      for (final scale in [1.0, 2.0]) {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        await tester.pumpWidget(const SizedBox());
+        await _pumpMain(tester, [
+          _facility('1', 'Campbelltown Farrow Rd (north)', 'Campbelltown', '1684', '1'),
+        ]);
+        await _open(tester, 'Favourites');
+        expect(tester.takeException(), isNull, reason: '$scale');
+
+        // The button covers neither the name nor the count.
+        final button = tester.getRect(
+          heart('Campbelltown Farrow Rd (north)', marked: true),
+        );
+        for (final text in ['Campbelltown Farrow Rd (north)', '1683']) {
+          expect(
+            tester.getRect(find.text(text)).overlaps(button),
+            isFalse,
+            reason: '$text at $scale',
+          );
+        }
+      }
+    });
+  });
+
+  group('when something goes wrong', () {
+    final hornsby = _facility('1', 'Hornsby', 'Hornsby', '100', '1');
+    final kiama = _facility('2', 'Kiama', 'Kiama', '100', '2');
+
+    /// The app, with each request answered when the test chooses.
+    Future<List<Completer<http.Response>>> pumpHeld(WidgetTester tester) async {
+      final requests = <Completer<http.Response>>[];
+      final client = MockClient((request) {
+        requests.add(Completer());
+        return requests.last.future;
+      });
+      await tester.pumpWidget(MaterialApp(
+        home: MainScreen(
+          api: CarParkApi(client: client, apiKey: 'test'),
+          locationService: _FakeLocation(),
+        ),
+      ));
+      await _pumpFrames(tester);
+      return requests;
+    }
+
+    Future<void> answer(
+      WidgetTester tester,
+      Completer<http.Response> request,
+      List<Map<String, dynamic>>? facilities,
+    ) async {
+      request.complete(facilities == null
+          ? http.Response('', 500)
+          : http.Response(jsonEncode(facilities), 200));
+      await _pumpFrames(tester);
+    }
+
+    Future<void> refresh(WidgetTester tester) async {
+      await tester.tap(find.byTooltip('Refresh'));
+      await _pumpFrames(tester);
+    }
+
+    const warning = 'Could not refresh. Showing the last readings.';
+
+    testWidgets('a failed refresh keeps the cards on both pages', (tester) async {
+      tester.view.physicalSize = const Size(400, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await SharedPreferencesAsync()
+          .setStringList('favourite_car_parks', [for (var i = 0; i < 12; i++) '$i']);
+      final many = [
+        for (var i = 0; i < 30; i++)
+          _facility('$i', 'Park $i', 'Suburb $i', '100', '1',
+              latitude: '-33.8', longitude: '151.0'),
+      ];
+      final requests = await pumpHeld(tester);
+      await answer(tester, requests[0], many);
+
+      ScrollPosition position() => tester
+          .state<ScrollableState>(find
+              .descendant(of: find.byType(RefreshIndicator), matching: find.byType(Scrollable))
+              .first)
+          .position;
+      position().jumpTo(600);
+      await _open(tester, 'Favourites');
+      position().jumpTo(300);
+      await tester.pumpAndSettle();
+
+      await refresh(tester);
+      await answer(tester, requests[1], null);
+      expect(find.text(warning), findsOneWidget);
+      expect(find.text('Car Park API returned 500.'), findsNothing);
+      expect(find.byType(Card), findsWidgets);
+      expect(position().pixels, 300);
+      await _open(tester, 'Home');
+      expect(find.byType(TextField), findsOneWidget);
+      expect(position().pixels, 600);
+
+      // Retrying keeps the cards too, and the warning goes.
+      await tester.tap(find.widgetWithText(SnackBarAction, 'Retry'));
+      await _pumpFrames(tester);
+      expect(requests, hasLength(3));
+      expect(find.byType(Card), findsWidgets);
+      await answer(tester, requests[2], many);
+      expect(find.text(warning), findsNothing);
+      expect(position().pixels, 600);
+    });
+
+    testWidgets('another refresh withdraws the warning', (tester) async {
+      final requests = await pumpHeld(tester);
+      await answer(tester, requests[0], [hornsby]);
+      await refresh(tester);
+      await answer(tester, requests[1], null);
+      expect(find.text(warning), findsOneWidget);
+
+      await refresh(tester);
+      expect(find.text(warning), findsNothing);
+      await answer(tester, requests[2], [hornsby]);
+      expect(find.text(warning), findsNothing);
+    });
+
+    testWidgets('a failed first load shows only the error page', (tester) async {
+      final requests = await pumpHeld(tester);
+      await answer(tester, requests[0], null);
+      expect(find.text('Car Park API returned 500.'), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('the search box follows a refresh that changes the names', (tester) async {
+      final requests = await pumpHeld(tester);
+      await answer(tester, requests[0], [hornsby, kiama]);
+      final field = find.byType(TextField);
+      String box() => tester.widget<TextField>(field).controller!.text;
+      await _pick(tester, 'Kiama');
+
+      // The searched name goes, and a new one arrives.
+      await refresh(tester);
+      await answer(tester, requests[1], [
+        hornsby,
+        _facility('3', 'Penrith', 'Penrith', '100', '3'),
+      ]);
+      await tester.pumpAndSettle();
+      expect(box(), isEmpty);
+      expect(find.byType(Card), findsNWidgets(2));
+      await tester.tap(field);
+      await tester.pumpAndSettle();
+      expect(_suggestion('Penrith'), findsOneWidget);
+      expect(_suggestion('Kiama'), findsNothing);
+
+      // Open suggestions are brought up to date, keeping what was typed.
+      await tester.enterText(field, 'K');
+      await tester.pumpAndSettle();
+      expect(_suggestionList, findsNothing);
+      tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.refresh)).onPressed!();
+      await _pumpFrames(tester);
+      await answer(tester, requests[2], [hornsby, kiama]);
+      await tester.pumpAndSettle();
+      expect(box(), 'K');
+      expect(_suggestion('Kiama'), findsOneWidget);
+    });
+
+    testWidgets('a search that survives a refresh stays in the box', (tester) async {
+      final requests = await pumpHeld(tester);
+      await answer(tester, requests[0], [hornsby, kiama]);
+      await _pick(tester, 'Kiama');
+      await refresh(tester);
+      await answer(tester, requests[1], [kiama]);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'Kiama');
+      expect(find.widgetWithText(Card, 'Kiama'), findsOneWidget);
+    });
+
+    testWidgets('an older refresh that finishes late changes nothing', (tester) async {
+      final requests = await pumpHeld(tester);
+      await answer(tester, requests[0], [hornsby, kiama]);
+      await _pick(tester, 'Kiama');
+      await refresh(tester);
+      await refresh(tester);
+
+      await answer(tester, requests[2], [
+        hornsby,
+        _facility('2', 'Kiama', 'Kiama', '100', '40'),
+      ]);
+      // Older data, without the car park searched for.
+      await answer(tester, requests[1], [hornsby]);
+      await tester.pumpAndSettle();
+      String box() => tester.widget<TextField>(find.byType(TextField)).controller!.text;
+      expect(box(), 'Kiama');
+      expect(find.text('60'), findsOneWidget);
+      expect(find.textContaining('km (straight-line)'), findsOneWidget);
+
+      // Nor is it what a later failure falls back on.
+      await refresh(tester);
+      await answer(tester, requests[3], null);
+      expect(find.text('60'), findsOneWidget);
+      expect(box(), 'Kiama');
+    });
+
+    testWidgets('a stalled request gives up', (tester) async {
+      final requests = await pumpHeld(tester);
+      await tester.pump(const Duration(seconds: 21));
+      await _pumpFrames(tester);
+      const message = 'The car park data took too long to load. Please try again.';
+      expect(find.text(message), findsOneWidget);
+
+      await tester.tap(find.text('Retry'));
+      await _pumpFrames(tester);
+      await answer(tester, requests[1], [hornsby]);
+      await refresh(tester);
+      await tester.pump(const Duration(seconds: 21));
+      await _pumpFrames(tester);
+      expect(find.text(warning), findsOneWidget);
+      expect(find.bySemanticsLabel('Refreshing'), findsNothing);
+      expect(find.byType(Card), findsOneWidget);
+    });
+
+    testWidgets('hearts tapped while the favourites are re-read are all kept',
+        (tester) async {
+      final storage = _FlakyStorage();
+      SharedPreferencesAsyncPlatform.instance = storage;
+      await SharedPreferencesAsync().setStringList('favourite_car_parks', ['old']);
+      storage.failReads = true;
+      await _pumpMain(tester, [hornsby, kiama]);
+      expect(tester.takeException(), isA<PlatformException>());
+
+      storage
+        ..failReads = false
+        ..holdReads = Completer();
+      await tester.tap(find.byTooltip('Add Hornsby to favourites'));
+      await tester.pump();
+      await tester.tap(find.byTooltip('Add Kiama to favourites'));
+      await tester.pump();
+      storage.holdReads!.complete();
+      await tester.pumpAndSettle();
+
+      // One read at launch and one shared by both taps.
+      expect(storage.reads, 2);
+      expect(
+        await SharedPreferencesAsync().getStringList('favourite_car_parks'),
+        ['old', '1', '2'],
+      );
+    });
+
+    testWidgets('warnings about favourites go once they no longer apply', (tester) async {
+      final storage = _FlakyStorage();
+      SharedPreferencesAsyncPlatform.instance = storage;
+      storage.failReads = true;
+      await _pumpMain(tester, [hornsby, kiama]);
+      expect(tester.takeException(), isA<PlatformException>());
+
+      Future<void> tap(String tooltip) async {
+        await tester.tap(find.byTooltip(tooltip));
+        await tester.pumpAndSettle();
+      }
+
+      await tap('Add Hornsby to favourites');
+      expect(tester.takeException(), isA<PlatformException>());
+      expect(find.textContaining('Could not read'), findsOneWidget);
+      storage.failReads = false;
+      await tap('Add Hornsby to favourites');
+      expect(find.byType(SnackBar), findsNothing);
+
+      storage.failWrites = true;
+      await tap('Add Kiama to favourites');
+      expect(tester.takeException(), isA<PlatformException>());
+      expect(find.textContaining('Could not save'), findsOneWidget);
+      // A later change saves the whole list.
+      storage.failWrites = false;
+      await tap('Remove Hornsby from favourites');
+      expect(find.byType(SnackBar), findsNothing);
+      expect(await SharedPreferencesAsync().getStringList('favourite_car_parks'), ['2']);
+
+      // A warning closed by hand leaves nothing behind to withdraw.
+      storage.failWrites = true;
+      await tap('Remove Kiama from favourites');
+      expect(tester.takeException(), isA<PlatformException>());
+      await tap('Close');
+      storage.failWrites = false;
+      await tap('Add Kiama to favourites');
+      expect(find.byType(SnackBar), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   testWidgets('refreshing follows the user to a new location', (tester) async {

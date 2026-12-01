@@ -1,15 +1,22 @@
 import 'package:flutter/material.dart';
 
 import '../brand.dart';
+import '../services/car_park_api.dart';
+import '../services/car_park_feed.dart';
+import '../services/favourites.dart';
+import '../services/location_service.dart';
+import '../widgets/warnings.dart';
 import 'car_park_screen.dart';
 import 'coming_soon_screen.dart';
+import 'favourites_screen.dart';
 
 /// The app's pages, switched with a navigation bar at the bottom.
 class MainScreen extends StatefulWidget {
-  const MainScreen({super.key, this.home});
+  const MainScreen({super.key, this.api, this.locationService});
 
-  /// Overridable for tests.
-  final Widget? home;
+  /// Injectable for tests.
+  final CarParkApi? api;
+  final LocationService? locationService;
 
   @override
   State<MainScreen> createState() => _MainScreenState();
@@ -22,9 +29,43 @@ class _MainScreenState extends State<MainScreen> {
   /// scrolling reach only the page on screen.
   final _hiddenScroll = ScrollController();
 
+  late final _feed = CarParkFeed(widget.api ?? CarParkApi());
+  final _favourites = Favourites();
+
+  @override
+  void initState() {
+    super.initState();
+    _favourites.load();
+    _feed.addListener(_watchRefresh);
+  }
+
+  /// Warns if a refresh fails while the pages carry on showing earlier data.
+  void _watchRefresh() {
+    final messenger = ScaffoldMessenger.of(context);
+    withdrawWarning(messenger, WarningTopic.refresh);
+    final request = _feed.latest;
+    request.then(
+      (_) {},
+      onError: (_) {
+        // With no earlier data, the pages explain the failure themselves.
+        if (!mounted || !identical(request, _feed.latest) || _feed.lastData == null) {
+          return;
+        }
+        showWarning(
+          messenger,
+          WarningTopic.refresh,
+          'Could not refresh. Showing the last readings.',
+          onRetry: _feed.refresh,
+        );
+      },
+    );
+  }
+
   @override
   void dispose() {
     _hiddenScroll.dispose();
+    _feed.dispose();
+    _favourites.dispose();
     super.dispose();
   }
 
@@ -44,12 +85,12 @@ class _MainScreenState extends State<MainScreen> {
   @override
   Widget build(BuildContext context) {
     final pages = [
-      widget.home ?? const CarParkScreen(),
-      const ComingSoonScreen(
-        title: 'Favourites',
-        icon: Icons.favorite_border,
-        message: 'Saving favourite car parks is not available yet.',
+      CarParkScreen(
+        feed: _feed,
+        favourites: _favourites,
+        locationService: widget.locationService,
       ),
+      FavouritesScreen(feed: _feed, favourites: _favourites),
       const ComingSoonScreen(
         title: 'Settings',
         icon: Icons.settings_outlined,
@@ -65,25 +106,24 @@ class _MainScreenState extends State<MainScreen> {
         if (!didPop) _show(0);
       },
       child: Scaffold(
-        // Pop-ups such as search suggestions stop above the navigation bar.
-        body: Overlay.wrap(
-          // Keeps every page alive, so a search survives a visit to another page.
-          child: IndexedStack(
-            index: _index,
-            sizing: StackFit.expand,
-            children: [
-              for (final (index, page) in pages.indexed)
-                // Hidden pages do not animate.
-                TickerMode(
-                  enabled: index == _index,
-                  // Swapping controllers keeps each page's scroll position.
-                  child: PrimaryScrollController(
-                    controller: index == _index ? screenScroll : _hiddenScroll,
-                    child: page,
-                  ),
+        // Keeps every page alive, so a search survives a visit to another page.
+        body: IndexedStack(
+          index: _index,
+          sizing: StackFit.expand,
+          children: [
+            for (final (index, page) in pages.indexed)
+              // Hidden pages do not animate.
+              TickerMode(
+                enabled: index == _index,
+                // Swapping controllers keeps each page's scroll position.
+                child: PrimaryScrollController(
+                  controller: index == _index ? screenScroll : _hiddenScroll,
+                  // Pop-ups such as search suggestions and dragged cards stay
+                  // above the navigation bar, and are hidden with their page.
+                  child: Overlay.wrap(child: page),
                 ),
-            ],
-          ),
+              ),
+          ],
         ),
         bottomNavigationBar: NavigationBar(
           selectedIndex: _index,

@@ -13,10 +13,14 @@ South Wales, using live data from the Transport for NSW (TfNSW) Car Park API.
   your straight-line distance to it.
 - **Availability cards:** free and total spaces, a status label, an occupancy
   bar and the time of the reading.
-- **Refresh:** pull down on the list or tap the refresh button. Data does not
-  refresh on a timer.
-- **Navigation bar:** Home, Favourites and Settings. Favourites and Settings are
-  placeholders for now. On Android, Back returns to Home before leaving the app.
+- **Refresh:** pull down on the list or tap the refresh button. The cards stay
+  on screen while new data loads, and if it fails, with an offer to retry. A
+  request gives up after 20 seconds. Data does not refresh on a timer.
+- **Favourites:** tap the heart on a card to list it on the Favourites page,
+  however far away it is. Touch and hold a card there to move it. Favourites
+  and their order are saved on the device.
+- **Navigation bar:** Home, Favourites and Settings. Settings is a placeholder
+  for now. On Android, Back returns to Home before leaving the app.
 
 ### Status colours
 
@@ -34,7 +38,7 @@ Availability is an estimate and may differ from actual parking.
 
 Location is used to list nearby car parks and measure distances. It is updated
 at launch, on refresh or retry, when you pick a search and when you return to
-the app.
+the app. A refresh from Favourites never asks for location permission.
 
 Search works while the location is loading or unavailable. If an update fails,
 the app keeps using your last known position and says so.
@@ -95,8 +99,11 @@ Android and iOS.
 
 - `lib/main.dart` – entry point
 - `lib/models/` – car park data and availability rules
-- `lib/screens/` – the navigation bar, car park screen, search box and cards
-- `lib/services/` – Car Park API client, device location and routing
+- `lib/brand.dart` – shared brand colours
+- `lib/screens/` – the navigation bar, pages and search box
+- `lib/widgets/` – car park cards and messages
+- `lib/services/` – Car Park API client, shared data, favourites, device
+  location and routing
 - `test/` – widget and unit tests
 - `android/`, `ios/` – platform runners
 
@@ -107,7 +114,6 @@ Android and iOS.
 - The car park data has no separate figure for accessible (disabled) parking.
 - Search does not match the second part of a hyphenated word, such as "level"
   in "multi-level".
-- Overlapping refreshes could apply older data over newer data.
 - A car park sharing its name with a different suburb would show both in one
   search.
 - The iOS location permission message mentions distance, which appears only

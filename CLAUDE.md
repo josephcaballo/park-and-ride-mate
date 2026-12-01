@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-`peak_to_park_n_ride` is a Flutter app (version 1.0.0+1, early development) that shows free spaces at Park&Ride car parks in New South Wales, using the Transport for NSW (TfNSW) Car Park API. A bottom navigation bar switches between Home (the car park screen), Favourites and Settings; the last two are placeholders. See `README.md` for user-facing behaviour, setup and known limitations.
+`peak_to_park_n_ride` is a Flutter app (version 1.0.0+1, early development) that shows free spaces at Park&Ride car parks in New South Wales, using the Transport for NSW (TfNSW) Car Park API. A bottom navigation bar switches between Home (the car park screen), Favourites (marked car parks, in the user's order) and Settings (a placeholder). See `README.md` for user-facing behaviour, setup and known limitations.
 
 ## Commands
 
@@ -22,33 +22,42 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Architecture
 
-State is held in `StatefulWidget`s; there is no state management or routing package.
+State is held in `StatefulWidget`s, with two `ChangeNotifier`s owned by `MainScreen` for what the pages share. There is no state management or routing package.
 
 - `lib/main.dart` — loads `.env` and starts `MainScreen`.
 - `lib/brand.dart` — shared brand colours.
 - `lib/screens/main_screen.dart` — the navigation bar and an `IndexedStack` of pages, so each keeps its state.
-- `lib/screens/coming_soon_screen.dart` — the placeholder for Favourites and Settings.
+- `lib/screens/coming_soon_screen.dart` — the placeholder for Settings.
+- `lib/screens/favourites_screen.dart` — the favourite car parks in a `ReorderableListView`.
+- `lib/services/car_park_feed.dart` — `CarParkFeed`, the latest request shared by the pages, and the last data fetched.
+- `lib/services/favourites.dart` — `Favourites`, ordered facility ids saved with `SharedPreferencesAsync`.
+- `lib/widgets/` — the car park card (with its favourite button), `CarParksView` (loading, error and refresh states), the centred message view and the snack bar warnings.
 - `lib/models/car_park.dart` — `CarPark` parsing and availability rules.
-- `lib/services/car_park_api.dart` — one request to `/v1/carpark/full-list`; drops facilities with no spaces.
+- `lib/services/car_park_api.dart` — one request to `/v1/carpark/full-list`, limited to 20 seconds; drops facilities with no spaces.
 - `lib/services/location_service.dart` — device position through `geolocator`, with a 15 second limit.
 - `lib/services/route_service.dart` — driving estimates from the public OSRM demo server. Its call is commented out (see the TODO in the screen); only `TravelEstimate` is in use. Re-enabling it sends the user's location to that server.
-- `lib/screens/car_park_screen.dart` — screen state plus the private widgets for the search box, distance line and cards.
+- `lib/screens/car_park_screen.dart` — screen state plus the private widgets for the search box and distance line.
 
-`CarParkScreen` accepts `api`, `locationService` and `routeService` for tests.
+`MainScreen` accepts `api` and `locationService` for tests; `CarParkScreen` also accepts `routeService`. Without `favourites`, its cards have no favourite button.
 
 ## Behaviour to preserve
 
 - Car park data and location load independently. Search must be usable while the location is loading or unavailable.
 - With no search, only car parks within 20 km (straight-line) are listed, nearest first. Search covers every suburb and car park name at any distance.
 - A failed location update keeps the last known position, shows a notice and offers a retry.
-- Only one location request runs at a time. Automatic updates (picking a search, returning to the app) pass `askPermission: false`.
+- Only one location request runs at a time. Automatic updates (picking a search, returning to the app, a refresh from Favourites) pass `askPermission: false`.
 - The lifecycle hook is `onShow`, not `onResume`: closing a permission prompt also resumes the app, which could prompt again.
 - Occupancy may be unknown (`occupied` and `available` are null). Never treat it as zero.
 - `SpaceLevel` (green above 50% free, red below 10%, orange between) drives the card colours and labels. `Availability` follows the TfNSW formula and tells "Full" from "Almost Full".
-- When height is short, only the search box stays fixed and everything else scrolls.
+- When height is short, only the search box stays fixed and everything else scrolls. The footnote sits at the bottom of Home and Favourites, and scrolls with the cards on a short page (`isShortPage`).
 - The search box hint is "Search suburb" (requested wording), although car park names are searchable too.
 - Switching pages keeps each page's search and scroll position, but abandons a half-typed search. Hidden pages do not animate or respond to status bar taps or keyboard scrolling.
 - Back returns to Home before it leaves the app.
+- Favourites are listed at any distance, in the order the user set, which is kept across restarts. New ones go to the end. Touching and holding a card moves it.
+- A favourite missing from the data stays saved, in its place.
+- Both pages show the same data, and refreshing either updates both. The cards stay on screen while it loads and if it fails (with a warning and retry), so each page keeps its place. The full-page error is only for when there is no data.
+- A request overtaken by a newer one must not change any state.
+- If favourites cannot be read, a heart retries and only ever adds. A failed save is reported with a retry.
 
 ## Gotchas
 
@@ -57,12 +66,16 @@ State is held in `StatefulWidget`s; there is no state management or routing pack
 - A `Future` that may fail before `FutureBuilder` listens needs `..ignore()`.
 - `setState` callbacks must not return a `Future`; use a block body.
 - Hidden pages get a different `PrimaryScrollController`, not `PrimaryScrollController.none`, which rebuilds the list and loses its scroll position.
-- The pages sit in their own `Overlay`, so that search suggestions stop above the navigation bar.
+- Each page sits in its own `Overlay`, so that search suggestions and dragged cards stay above the navigation bar and are hidden with their page.
 - The `ValueKey` on the results `Expanded` keeps the list's scroll position when the layout turns compact or back.
+- `Favourites` ignores changes until it has read the saved list, so that it cannot overwrite it. Concurrent `load` calls share one read.
+- Show snack bars through `showWarning`, which keeps one at a time; `withdrawWarning` relies on that.
+- The search box stays mounted during a refresh, so `_FollowChanges` updates its text and suggestions.
+- The card's description excludes the favourite button, which names its car park. In the reorderable list (`inReorderableList`) the description must not be its own semantics node, or it loses the move actions.
 
 ## Testing
 
-- All tests are in `test/widget_test.dart`, using `MockClient` and fake location services.
+- All tests are in `test/widget_test.dart`, using `MockClient`, fake location services and in-memory preferences (set in `setUp`).
 - A pending location shows a spinner, so `pumpAndSettle` times out. Pump fixed frames instead (`_pumpFrames`, or `settle: false`).
 - The list builds only what is near the viewport; enlarge `tester.view` when a test needs several cards.
 

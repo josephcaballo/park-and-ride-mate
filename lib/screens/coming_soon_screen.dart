@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../brand.dart';
+import '../widgets/message_view.dart';
 
 /// Stands in for a page that has not been built yet.
 class ComingSoonScreen extends StatelessWidget {
@@ -23,20 +24,7 @@ class ComingSoonScreen extends StatelessWidget {
         foregroundColor: Colors.white,
         title: Text(title),
       ),
-      // Scrolls if large text or a short screen leaves too little height.
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 48, color: brandBlue),
-              const SizedBox(height: 16),
-              Text(message, textAlign: TextAlign.center),
-            ],
-          ),
-        ),
-      ),
+      body: MessageView(icon: icon, message: message),
     );
   }
 }
