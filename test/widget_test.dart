@@ -2,12 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'package:peak_to_park_n_ride/models/car_park.dart';
 import 'package:peak_to_park_n_ride/screens/car_park_screen.dart';
+import 'package:peak_to_park_n_ride/screens/main_screen.dart';
 import 'package:peak_to_park_n_ride/services/car_park_api.dart';
 import 'package:peak_to_park_n_ride/services/location_service.dart';
 import 'package:peak_to_park_n_ride/services/route_service.dart';
@@ -118,6 +120,37 @@ Future<void> _pumpFrames(WidgetTester tester) async {
     await tester.pump(const Duration(milliseconds: 100));
   }
 }
+
+/// The whole app, navigation bar included.
+Future<void> _pumpMain(
+  WidgetTester tester,
+  List<Map<String, dynamic>> facilities, {
+  LocationService? location,
+  bool settle = true,
+}) async {
+  final client = MockClient((request) async => http.Response(jsonEncode(facilities), 200));
+  await tester.pumpWidget(MaterialApp(
+    home: MainScreen(
+      home: CarParkScreen(
+        api: CarParkApi(client: client, apiKey: 'test'),
+        locationService: location ?? _FakeLocation(),
+      ),
+    ),
+  ));
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await _pumpFrames(tester);
+  }
+}
+
+Future<void> _open(WidgetTester tester, String page) async {
+  await tester.tap(find.widgetWithText(NavigationDestination, page));
+  await tester.pumpAndSettle();
+}
+
+int _selectedPage(WidgetTester tester) =>
+    tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex;
 
 Future<void> _pick(WidgetTester tester, String suburb) async {
   await tester.tap(find.byType(TextField));
@@ -752,6 +785,316 @@ void main() {
       find.bySemanticsLabel(RegExp('Hornsby, 200 spaces, availability unknown, No Data')),
       findsOneWidget,
     );
+  });
+
+  testWidgets('the navigation bar switches pages and keeps the search', (tester) async {
+    await _pumpMain(tester, [_facility('1', 'Hornsby', 'Hornsby', '100', '1')]);
+
+    expect(_selectedPage(tester), 0);
+    expect(find.byIcon(Icons.home), findsOneWidget);
+    expect(find.byIcon(Icons.favorite_border), findsOneWidget);
+    expect(find.byIcon(Icons.settings_outlined), findsOneWidget);
+    await _pick(tester, 'Hornsby');
+
+    await _open(tester, 'Favourites');
+    expect(_selectedPage(tester), 1);
+    expect(find.byIcon(Icons.favorite), findsOneWidget);
+    expect(find.text('Saving favourite car parks is not available yet.'), findsOneWidget);
+    expect(find.byType(Card), findsNothing);
+
+    await _open(tester, 'Settings');
+    expect(_selectedPage(tester), 2);
+    expect(find.byIcon(Icons.settings), findsOneWidget);
+    expect(find.text('There are no settings yet.'), findsOneWidget);
+
+    await _open(tester, 'Home');
+    expect(_selectedPage(tester), 0);
+    expect(find.byType(Card), findsOneWidget);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      'Hornsby',
+    );
+  });
+
+  for (final (name, size) in [
+    ('a small screen', const Size(320, 568)),
+    ('landscape', const Size(640, 320)),
+  ]) {
+    testWidgets('every page fits $name with large text', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+      await _pumpMain(tester, [_facility('1', 'Hornsby', 'Hornsby', '100', '1')]);
+
+      for (final label in ['Favourites', 'Settings', 'Home']) {
+        await _open(tester, label);
+        expect(tester.takeException(), isNull, reason: label);
+      }
+    });
+  }
+
+  /// Enough car parks to scroll, all beside [_FakeLocation].
+  final many = [
+    for (var i = 0; i < 30; i++)
+      _facility('$i', 'Park $i', 'Suburb $i', '100', '1', latitude: '-33.8', longitude: '151.0'),
+  ];
+
+  double listOffset(WidgetTester tester) => tester
+      .state<ScrollableState>(find.descendant(
+        // The car park list, not the search suggestions.
+        of: find.byType(RefreshIndicator, skipOffstage: false),
+        matching: find.byType(Scrollable, skipOffstage: false),
+        skipOffstage: false,
+      ))
+      .position
+      .pixels;
+
+  testWidgets(
+    'a status bar tap scrolls only the page on screen',
+    (tester) async {
+      tester.view.padding = const FakeViewPadding(top: 120);
+      addTearDown(tester.view.reset);
+      await _pumpMain(tester, many);
+
+      // What iOS sends when the status bar is tapped.
+      Future<void> tapStatusBar() async {
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          SystemChannels.statusBar.name,
+          SystemChannels.statusBar.codec
+              .encodeMethodCall(const MethodCall('handleScrollToTop')),
+          (_) {},
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await tester.drag(find.byType(ListView), const Offset(0, -600));
+      await tester.pumpAndSettle();
+      final scrolled = listOffset(tester);
+      expect(scrolled, greaterThan(0));
+
+      for (final page in ['Favourites', 'Settings']) {
+        await _open(tester, page);
+        await tapStatusBar();
+        expect(listOffset(tester), scrolled, reason: page);
+      }
+
+      await _open(tester, 'Home');
+      expect(listOffset(tester), scrolled);
+      await tapStatusBar();
+      expect(listOffset(tester), 0);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
+  testWidgets('Page Down scrolls only the page on screen', (tester) async {
+    await _pumpMain(tester, many);
+
+    Future<void> pageDown() async {
+      await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+
+    await pageDown();
+    final scrolled = listOffset(tester);
+    expect(scrolled, greaterThan(0));
+
+    await _open(tester, 'Settings');
+    await pageDown();
+    expect(listOffset(tester), scrolled);
+
+    await _open(tester, 'Home');
+    await pageDown();
+    expect(listOffset(tester), greaterThan(scrolled));
+  });
+
+  testWidgets('back returns to Home before leaving the app', (tester) async {
+    await _pumpMain(tester, [_facility('1', 'Hornsby', 'Hornsby', '100', '1')]);
+
+    for (final page in ['Favourites', 'Settings']) {
+      await _open(tester, page);
+      expect(await tester.binding.handlePopRoute(), isTrue, reason: page);
+      await tester.pumpAndSettle();
+      expect(_selectedPage(tester), 0, reason: page);
+    }
+
+    // Left to the system, which leaves the app.
+    expect(await tester.binding.handlePopRoute(), isFalse);
+  });
+
+  testWidgets('leaving Home without a tap abandons a half-typed search', (tester) async {
+    await _pumpMain(tester, [
+      _facility('1', 'Hornsby', 'Hornsby', '100', '1'),
+      _facility('2', 'Kiama', 'Kiama', '42', '6'),
+    ]);
+    final field = find.byType(TextField);
+
+    // As a screen reader does it, with no touch outside the search box.
+    Future<String> typeThenSwitch(String typed) async {
+      await tester.tap(field);
+      await tester.enterText(field, typed);
+      await tester.pumpAndSettle();
+      tester.widget<NavigationBar>(find.byType(NavigationBar)).onDestinationSelected!(1);
+      await tester.pumpAndSettle();
+      expect(_suggestionList, findsNothing);
+      await _open(tester, 'Home');
+      return tester.widget<TextField>(field).controller!.text;
+    }
+
+    expect(await typeThenSwitch('Kia'), isEmpty);
+
+    await _pick(tester, 'Hornsby');
+    expect(await typeThenSwitch('Kia'), 'Hornsby');
+    expect(find.widgetWithText(Card, 'Hornsby'), findsOneWidget);
+
+    // The search box carries on working.
+    await _pick(tester, 'Kiama');
+    expect(find.widgetWithText(Card, 'Kiama'), findsOneWidget);
+  });
+
+  testWidgets('a spinner stops animating while its page is hidden', (tester) async {
+    await _pumpMain(
+      tester,
+      [_facility('1', 'Hornsby', 'Hornsby', '100', '1')],
+      location: _SlowLocation(),
+      settle: false,
+    );
+    expect(tester.binding.hasScheduledFrame, isTrue);
+
+    // Settles only if nothing is still animating.
+    await _open(tester, 'Settings');
+    expect(tester.binding.hasScheduledFrame, isFalse);
+
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Home'));
+    await _pumpFrames(tester);
+    expect(tester.binding.hasScheduledFrame, isTrue);
+  });
+
+  for (final (name, size, textScale) in [
+    ('landscape', const Size(640, 320), 1.0),
+    ('a small screen with large text', const Size(320, 568), 2.0),
+  ]) {
+    testWidgets('a failed load can be retried in $name', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      tester.view.padding = const FakeViewPadding(top: 24);
+      tester.platformDispatcher.textScaleFactorTestValue = textScale;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+      var requests = 0;
+      final client = MockClient((request) async {
+        requests++;
+        throw http.ClientException(
+          "SocketException: Failed host lookup: 'api.transport.nsw.gov.au' "
+          '(OS Error: No address associated with hostname, errno = 7)',
+          request.url,
+        );
+      });
+      await tester.pumpWidget(MaterialApp(
+        home: MainScreen(
+          home: CarParkScreen(
+            api: CarParkApi(client: client, apiKey: 'test'),
+            locationService: _FakeLocation(),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      final retry = find.widgetWithText(FilledButton, 'Retry');
+      await tester.ensureVisible(retry);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(retry).bottom,
+        lessThanOrEqualTo(tester.getTopLeft(find.byType(NavigationBar)).dy),
+      );
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      expect(requests, 2);
+    });
+  }
+
+  testWidgets('the list keeps its place when the layout changes', (tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await _pumpMain(tester, many);
+
+    await tester.drag(find.byType(ListView), const Offset(0, -600));
+    await tester.pumpAndSettle();
+    final scrolled = listOffset(tester);
+    expect(scrolled, greaterThan(0));
+
+    // Rotated while another page is shown, and back again.
+    for (final size in const [Size(800, 400), Size(400, 800)]) {
+      await _open(tester, 'Settings');
+      tester.view.physicalSize = size;
+      await tester.pumpAndSettle();
+      await _open(tester, 'Home');
+      expect(listOffset(tester), scrolled, reason: '$size');
+    }
+
+    // The keyboard shortens the page too.
+    await tester.tap(find.byType(TextField));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 350);
+    await tester.pumpAndSettle();
+    expect(listOffset(tester), scrolled);
+  });
+
+  for (final (name, size, keyboard) in [
+    ('the navigation bar', const Size(800, 360), 0.0),
+    ('the keyboard', const Size(800, 360), 200.0),
+  ]) {
+    testWidgets('search suggestions stop above $name', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await _pumpMain(tester, many);
+
+      await tester.tap(find.byType(TextField));
+      tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+      await tester.pumpAndSettle();
+
+      final list = find.descendant(of: _suggestionList, matching: find.byType(ListView));
+      final limit = keyboard > 0
+          ? size.height - keyboard
+          : tester.getTopLeft(find.byType(NavigationBar)).dy;
+      expect(tester.getRect(list).bottom, lessThanOrEqualTo(limit));
+      expect(tester.takeException(), isNull);
+
+      // A tap on the navigation bar reaches it, not a suggestion underneath.
+      if (keyboard == 0) {
+        await _open(tester, 'Settings');
+        expect(_selectedPage(tester), 2);
+      }
+    });
+  }
+
+  testWidgets('search results are announced only while Home is shown', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await _pumpMain(tester, [_facility('1', 'Hornsby', 'Hornsby', '100', '1')]);
+    List<String> announced() =>
+        [for (final a in tester.takeAnnouncements()) a.message];
+
+    await tester.tap(find.byType(TextField));
+    await tester.enterText(find.byType(TextField), 'zzz');
+    await tester.pumpAndSettle();
+    expect(announced(), contains('No results found'));
+
+    tester.widget<NavigationBar>(find.byType(NavigationBar)).onDestinationSelected!(2);
+    await tester.pumpAndSettle();
+    expect(announced(), isEmpty);
+
+    await _open(tester, 'Home');
+    await tester.tap(find.byType(TextField));
+    await tester.enterText(find.byType(TextField), 'zzz');
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Hor');
+    await tester.pumpAndSettle();
+    expect(announced(), contains('Search results found'));
+    semantics.dispose();
   });
 
   testWidgets('refreshing follows the user to a new location', (tester) async {

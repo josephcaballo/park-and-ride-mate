@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-`peak_to_park_n_ride` is a Flutter app (version 1.0.0+1, early development) that shows free spaces at Park&Ride car parks in New South Wales, using the Transport for NSW (TfNSW) Car Park API. It has a single screen. See `README.md` for user-facing behaviour, setup and known limitations.
+`peak_to_park_n_ride` is a Flutter app (version 1.0.0+1, early development) that shows free spaces at Park&Ride car parks in New South Wales, using the Transport for NSW (TfNSW) Car Park API. A bottom navigation bar switches between Home (the car park screen), Favourites and Settings; the last two are placeholders. See `README.md` for user-facing behaviour, setup and known limitations.
 
 ## Commands
 
@@ -24,7 +24,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 State is held in `StatefulWidget`s; there is no state management or routing package.
 
-- `lib/main.dart` — loads `.env` and starts `CarParkScreen`.
+- `lib/main.dart` — loads `.env` and starts `MainScreen`.
+- `lib/brand.dart` — shared brand colours.
+- `lib/screens/main_screen.dart` — the navigation bar and an `IndexedStack` of pages, so each keeps its state.
+- `lib/screens/coming_soon_screen.dart` — the placeholder for Favourites and Settings.
 - `lib/models/car_park.dart` — `CarPark` parsing and availability rules.
 - `lib/services/car_park_api.dart` — one request to `/v1/carpark/full-list`; drops facilities with no spaces.
 - `lib/services/location_service.dart` — device position through `geolocator`, with a 15 second limit.
@@ -44,6 +47,8 @@ State is held in `StatefulWidget`s; there is no state management or routing pack
 - `SpaceLevel` (green above 50% free, red below 10%, orange between) drives the card colours and labels. `Availability` follows the TfNSW formula and tells "Full" from "Almost Full".
 - When height is short, only the search box stays fixed and everything else scrolls.
 - The search box hint is "Search suburb" (requested wording), although car park names are searchable too.
+- Switching pages keeps each page's search and scroll position, but abandons a half-typed search. Hidden pages do not animate or respond to status bar taps or keyboard scrolling.
+- Back returns to Home before it leaves the app.
 
 ## Gotchas
 
@@ -51,6 +56,9 @@ State is held in `StatefulWidget`s; there is no state management or routing pack
 - `Autocomplete` recomputes suggestions only when the text changes, so tapping a box that shows the current pick clears it.
 - A `Future` that may fail before `FutureBuilder` listens needs `..ignore()`.
 - `setState` callbacks must not return a `Future`; use a block body.
+- Hidden pages get a different `PrimaryScrollController`, not `PrimaryScrollController.none`, which rebuilds the list and loses its scroll position.
+- The pages sit in their own `Overlay`, so that search suggestions stop above the navigation bar.
+- The `ValueKey` on the results `Expanded` keeps the list's scroll position when the layout turns compact or back.
 
 ## Testing
 

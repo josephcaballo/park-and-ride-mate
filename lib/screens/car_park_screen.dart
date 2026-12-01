@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 
+import '../brand.dart';
 import '../models/car_park.dart';
 import '../services/car_park_api.dart';
 import '../services/location_service.dart';
@@ -51,7 +52,8 @@ class _CarParkScreenState extends State<CarParkScreen> {
   void initState() {
     super.initState();
     // Started separately so that searching need not wait for the location.
-    _future = _load();
+    // A failure is shown by the FutureBuilder, which may not be listening yet.
+    _future = _load()..ignore();
     _updateLocation();
     // Not onResume, which also follows the closing of a permission prompt.
     _lifecycle = AppLifecycleListener(
@@ -69,7 +71,7 @@ class _CarParkScreenState extends State<CarParkScreen> {
 
   void _reload() {
     setState(() {
-      _future = _load();
+      _future = _load()..ignore();
       _updateLocation();
     });
   }
@@ -180,11 +182,11 @@ class _CarParkScreenState extends State<CarParkScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: _brandBlue,
+        backgroundColor: brandBlue,
         foregroundColor: Colors.white,
         bottom: const PreferredSize(
           preferredSize: Size.fromHeight(3),
-          child: ColoredBox(color: _brandAccent, child: SizedBox(height: 3, width: double.infinity)),
+          child: ColoredBox(color: brandAccent, child: SizedBox(height: 3, width: double.infinity)),
         ),
         title: Row(
           mainAxisSize: MainAxisSize.min,
@@ -205,7 +207,7 @@ class _CarParkScreenState extends State<CarParkScreen> {
                       ),
                       children: const [
                         TextSpan(text: 'Park'),
-                        TextSpan(text: '&', style: TextStyle(color: _brandAccent)),
+                        TextSpan(text: '&', style: TextStyle(color: brandAccent)),
                         TextSpan(text: 'Ride'),
                       ],
                     ),
@@ -326,6 +328,8 @@ class _CarParkScreenState extends State<CarParkScreen> {
             ),
             if (!compact) info,
             Expanded(
+              // Keeps the scroll position when the widgets around it come and go.
+              key: const ValueKey('results'),
               child: RefreshIndicator(
                 onRefresh: () async {
                   _reload();
@@ -354,9 +358,6 @@ class _CarParkScreenState extends State<CarParkScreen> {
   }
 }
 
-const _brandBlue = Color(0xFF1565C0);
-const _brandAccent = Color(0xFFFFB300);
-
 /// White "P" tile with an amber train, drawn from built-in icons.
 class _ParkAndRideLogo extends StatelessWidget {
   const _ParkAndRideLogo();
@@ -373,11 +374,11 @@ class _ParkAndRideLogo extends StatelessWidget {
       child: const Stack(
         alignment: Alignment.center,
         children: [
-          Icon(Icons.local_parking, color: _brandBlue, size: 30),
+          Icon(Icons.local_parking, color: brandBlue, size: 30),
           Positioned(
             right: 2,
             bottom: 2,
-            child: Icon(Icons.train, color: _brandAccent, size: 15),
+            child: Icon(Icons.train, color: brandAccent, size: 15),
           ),
         ],
       ),
@@ -425,7 +426,7 @@ class _SearchField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Autocomplete<String>(
+    final autocomplete = Autocomplete<String>(
       initialValue: TextEditingValue(text: selected ?? ''),
       optionsMaxHeight: 300,
       optionsBuilder: (value) => _suggestions(value.text),
@@ -438,55 +439,94 @@ class _SearchField extends StatelessWidget {
         // Puts the box back in step with the results being shown.
         void restore() => controller.text = selected ?? '';
 
-        return TextField(
-          controller: controller,
-          focusNode: focusNode,
-          textInputAction: TextInputAction.search,
-          autocorrect: false,
-          decoration: InputDecoration(
-            labelText: 'Suburb or car park',
-            hintText: selected ?? hintText,
-            floatingLabelBehavior: FloatingLabelBehavior.always,
-            border: const OutlineInputBorder(),
-            prefixIcon: const Icon(Icons.search),
-            suffixIcon: ValueListenableBuilder<TextEditingValue>(
-              valueListenable: controller,
-              builder: (context, value, _) => value.text.isEmpty && selected == null
-                  ? const SizedBox.shrink()
-                  : IconButton(
-                      tooltip: 'Clear search',
-                      icon: const Icon(Icons.clear),
-                      onPressed: () {
-                        controller.clear();
-                        focusNode.requestFocus();
-                        onChanged(null);
-                      },
-                    ),
+        // Leaving the page abandons a half-typed search, however it is done.
+        return _WhenHidden(
+          onHidden: restore,
+          child: TextField(
+            controller: controller,
+            focusNode: focusNode,
+            textInputAction: TextInputAction.search,
+            autocorrect: false,
+            decoration: InputDecoration(
+              labelText: 'Suburb or car park',
+              hintText: selected ?? hintText,
+              floatingLabelBehavior: FloatingLabelBehavior.always,
+              border: const OutlineInputBorder(),
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: ValueListenableBuilder<TextEditingValue>(
+                valueListenable: controller,
+                builder: (context, value, _) => value.text.isEmpty && selected == null
+                    ? const SizedBox.shrink()
+                    : IconButton(
+                        tooltip: 'Clear search',
+                        icon: const Icon(Icons.clear),
+                        onPressed: () {
+                          controller.clear();
+                          focusNode.requestFocus();
+                          onChanged(null);
+                        },
+                      ),
+              ),
             ),
-          ),
-          // Empty the box for a new search, which also offers every name.
-          onTap: () {
-            if (controller.text == selected) controller.clear();
-          },
-          onChanged: (text) {
-            if (text.trim().isEmpty) onChanged(null);
-          },
-          // Picks the highlighted (by default the first) suggestion.
-          onSubmitted: (text) {
-            if (text.trim().isEmpty || _suggestions(text).isEmpty) {
+            // Empty the box for a new search, which also offers every name.
+            onTap: () {
+              if (controller.text == selected) controller.clear();
+            },
+            onChanged: (text) {
+              if (text.trim().isEmpty) onChanged(null);
+            },
+            // Picks the highlighted (by default the first) suggestion.
+            onSubmitted: (text) {
+              if (text.trim().isEmpty || _suggestions(text).isEmpty) {
+                restore();
+              } else {
+                onFieldSubmitted();
+              }
+            },
+            onTapOutside: (_) {
               restore();
-            } else {
-              onFieldSubmitted();
-            }
-          },
-          onTapOutside: (_) {
-            restore();
-            focusNode.unfocus();
-          },
+              focusNode.unfocus();
+            },
+          ),
         );
       },
     );
+    final media = MediaQuery.of(context);
+    return MediaQuery(
+      // Restoring the text of a hidden page must not announce search results.
+      data: media.copyWith(
+        supportsAnnounce: media.supportsAnnounce && Visibility.of(context),
+      ),
+      child: autocomplete,
+    );
   }
+}
+
+/// Calls [onHidden] after the page containing it is switched away from.
+class _WhenHidden extends StatefulWidget {
+  const _WhenHidden({required this.onHidden, required this.child});
+
+  final VoidCallback onHidden;
+  final Widget child;
+
+  @override
+  State<_WhenHidden> createState() => _WhenHiddenState();
+}
+
+class _WhenHiddenState extends State<_WhenHidden> {
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!Visibility.of(context)) {
+      // After the build, as changing the text rebuilds the suggestions.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onHidden();
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class _TravelInfo extends StatelessWidget {
@@ -773,7 +813,8 @@ class _MessageView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Padding(
+      // Scrolls if large text or a short screen leaves too little height.
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
