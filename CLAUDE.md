@@ -47,6 +47,8 @@ State is held in `StatefulWidget`s; there is no state management or routing pack
 - `SpaceLevel` (green above 50% free, red below 10%, orange between) drives the card colours and labels. `Availability` follows the TfNSW formula and tells "Full" from "Almost Full".
 - When height is short, only the search box stays fixed and everything else scrolls.
 - The search box hint is "Search suburb" (requested wording), although car park names are searchable too.
+- Switching pages keeps each page's search and scroll position, but abandons a half-typed search. Hidden pages do not animate or respond to status bar taps or keyboard scrolling.
+- Back returns to Home before it leaves the app.
 
 ## Gotchas
 
@@ -54,6 +56,7 @@ State is held in `StatefulWidget`s; there is no state management or routing pack
 - `Autocomplete` recomputes suggestions only when the text changes, so tapping a box that shows the current pick clears it.
 - A `Future` that may fail before `FutureBuilder` listens needs `..ignore()`.
 - `setState` callbacks must not return a `Future`; use a block body.
+- Hidden pages get a different `PrimaryScrollController`, not `PrimaryScrollController.none`, which rebuilds the list and loses its scroll position.
 
 ## Testing
 

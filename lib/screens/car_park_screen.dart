@@ -436,55 +436,86 @@ class _SearchField extends StatelessWidget {
         // Puts the box back in step with the results being shown.
         void restore() => controller.text = selected ?? '';
 
-        return TextField(
-          controller: controller,
-          focusNode: focusNode,
-          textInputAction: TextInputAction.search,
-          autocorrect: false,
-          decoration: InputDecoration(
-            labelText: 'Suburb or car park',
-            hintText: selected ?? hintText,
-            floatingLabelBehavior: FloatingLabelBehavior.always,
-            border: const OutlineInputBorder(),
-            prefixIcon: const Icon(Icons.search),
-            suffixIcon: ValueListenableBuilder<TextEditingValue>(
-              valueListenable: controller,
-              builder: (context, value, _) => value.text.isEmpty && selected == null
-                  ? const SizedBox.shrink()
-                  : IconButton(
-                      tooltip: 'Clear search',
-                      icon: const Icon(Icons.clear),
-                      onPressed: () {
-                        controller.clear();
-                        focusNode.requestFocus();
-                        onChanged(null);
-                      },
-                    ),
+        // Leaving the page abandons a half-typed search, however it is done.
+        return _WhenHidden(
+          onHidden: restore,
+          child: TextField(
+            controller: controller,
+            focusNode: focusNode,
+            textInputAction: TextInputAction.search,
+            autocorrect: false,
+            decoration: InputDecoration(
+              labelText: 'Suburb or car park',
+              hintText: selected ?? hintText,
+              floatingLabelBehavior: FloatingLabelBehavior.always,
+              border: const OutlineInputBorder(),
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: ValueListenableBuilder<TextEditingValue>(
+                valueListenable: controller,
+                builder: (context, value, _) => value.text.isEmpty && selected == null
+                    ? const SizedBox.shrink()
+                    : IconButton(
+                        tooltip: 'Clear search',
+                        icon: const Icon(Icons.clear),
+                        onPressed: () {
+                          controller.clear();
+                          focusNode.requestFocus();
+                          onChanged(null);
+                        },
+                      ),
+              ),
             ),
-          ),
-          // Empty the box for a new search, which also offers every name.
-          onTap: () {
-            if (controller.text == selected) controller.clear();
-          },
-          onChanged: (text) {
-            if (text.trim().isEmpty) onChanged(null);
-          },
-          // Picks the highlighted (by default the first) suggestion.
-          onSubmitted: (text) {
-            if (text.trim().isEmpty || _suggestions(text).isEmpty) {
+            // Empty the box for a new search, which also offers every name.
+            onTap: () {
+              if (controller.text == selected) controller.clear();
+            },
+            onChanged: (text) {
+              if (text.trim().isEmpty) onChanged(null);
+            },
+            // Picks the highlighted (by default the first) suggestion.
+            onSubmitted: (text) {
+              if (text.trim().isEmpty || _suggestions(text).isEmpty) {
+                restore();
+              } else {
+                onFieldSubmitted();
+              }
+            },
+            onTapOutside: (_) {
               restore();
-            } else {
-              onFieldSubmitted();
-            }
-          },
-          onTapOutside: (_) {
-            restore();
-            focusNode.unfocus();
-          },
+              focusNode.unfocus();
+            },
+          ),
         );
       },
     );
   }
+}
+
+/// Calls [onHidden] after the page containing it is switched away from.
+class _WhenHidden extends StatefulWidget {
+  const _WhenHidden({required this.onHidden, required this.child});
+
+  final VoidCallback onHidden;
+  final Widget child;
+
+  @override
+  State<_WhenHidden> createState() => _WhenHiddenState();
+}
+
+class _WhenHiddenState extends State<_WhenHidden> {
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!Visibility.of(context)) {
+      // After the build, as changing the text rebuilds the suggestions.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onHidden();
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class _TravelInfo extends StatelessWidget {

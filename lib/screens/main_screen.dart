@@ -18,6 +18,16 @@ class MainScreen extends StatefulWidget {
 class _MainScreenState extends State<MainScreen> {
   int _index = 0;
 
+  /// Holds the scrolling of hidden pages, so that status bar taps and keyboard
+  /// scrolling reach only the page on screen.
+  final _hiddenScroll = ScrollController();
+
+  @override
+  void dispose() {
+    _hiddenScroll.dispose();
+    super.dispose();
+  }
+
   static NavigationDestination _destination(
     String label,
     IconData icon,
@@ -29,36 +39,59 @@ class _MainScreenState extends State<MainScreen> {
         label: label,
       );
 
+  void _show(int index) => setState(() => _index = index);
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      // Keeps every page alive, so a search survives a visit to another page.
-      body: IndexedStack(
-        index: _index,
-        sizing: StackFit.expand,
-        children: [
-          widget.home ?? const CarParkScreen(),
-          const ComingSoonScreen(
-            title: 'Favourites',
-            icon: Icons.favorite_border,
-            message: 'Saving favourite car parks is not available yet.',
-          ),
-          const ComingSoonScreen(
-            title: 'Settings',
-            icon: Icons.settings_outlined,
-            message: 'There are no settings yet.',
-          ),
-        ],
+    final pages = [
+      widget.home ?? const CarParkScreen(),
+      const ComingSoonScreen(
+        title: 'Favourites',
+        icon: Icons.favorite_border,
+        message: 'Saving favourite car parks is not available yet.',
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: (index) => setState(() => _index = index),
-        indicatorColor: brandBlue,
-        destinations: [
-          _destination('Home', Icons.home_outlined, Icons.home),
-          _destination('Favourites', Icons.favorite_border, Icons.favorite),
-          _destination('Settings', Icons.settings_outlined, Icons.settings),
-        ],
+      const ComingSoonScreen(
+        title: 'Settings',
+        icon: Icons.settings_outlined,
+        message: 'There are no settings yet.',
+      ),
+    ];
+    final screenScroll = PrimaryScrollController.of(context);
+
+    // Back returns to Home before it leaves the app.
+    return PopScope(
+      canPop: _index == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _show(0);
+      },
+      child: Scaffold(
+        // Keeps every page alive, so a search survives a visit to another page.
+        body: IndexedStack(
+          index: _index,
+          sizing: StackFit.expand,
+          children: [
+            for (final (index, page) in pages.indexed)
+              // Hidden pages do not animate.
+              TickerMode(
+                enabled: index == _index,
+                // Swapping controllers keeps each page's scroll position.
+                child: PrimaryScrollController(
+                  controller: index == _index ? screenScroll : _hiddenScroll,
+                  child: page,
+                ),
+              ),
+          ],
+        ),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: _index,
+          onDestinationSelected: _show,
+          indicatorColor: brandBlue,
+          destinations: [
+            _destination('Home', Icons.home_outlined, Icons.home),
+            _destination('Favourites', Icons.favorite_border, Icons.favorite),
+            _destination('Settings', Icons.settings_outlined, Icons.settings),
+          ],
+        ),
       ),
     );
   }

@@ -16,7 +16,7 @@ South Wales, using live data from the Transport for NSW (TfNSW) Car Park API.
 - **Refresh:** pull down on the list or tap the refresh button. Data does not
   refresh on a timer.
 - **Navigation bar:** Home, Favourites and Settings. Favourites and Settings are
-  placeholders for now.
+  placeholders for now. On Android, Back returns to Home before leaving the app.
 
 ### Status colours
 

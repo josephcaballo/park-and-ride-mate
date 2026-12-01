@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -119,6 +120,37 @@ Future<void> _pumpFrames(WidgetTester tester) async {
     await tester.pump(const Duration(milliseconds: 100));
   }
 }
+
+/// The whole app, navigation bar included.
+Future<void> _pumpMain(
+  WidgetTester tester,
+  List<Map<String, dynamic>> facilities, {
+  LocationService? location,
+  bool settle = true,
+}) async {
+  final client = MockClient((request) async => http.Response(jsonEncode(facilities), 200));
+  await tester.pumpWidget(MaterialApp(
+    home: MainScreen(
+      home: CarParkScreen(
+        api: CarParkApi(client: client, apiKey: 'test'),
+        locationService: location ?? _FakeLocation(),
+      ),
+    ),
+  ));
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await _pumpFrames(tester);
+  }
+}
+
+Future<void> _open(WidgetTester tester, String page) async {
+  await tester.tap(find.widgetWithText(NavigationDestination, page));
+  await tester.pumpAndSettle();
+}
+
+int _selectedPage(WidgetTester tester) =>
+    tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex;
 
 Future<void> _pick(WidgetTester tester, String suburb) async {
   await tester.tap(find.byType(TextField));
@@ -756,47 +788,27 @@ void main() {
   });
 
   testWidgets('the navigation bar switches pages and keeps the search', (tester) async {
-    final client = MockClient((request) async => http.Response(
-          jsonEncode([_facility('1', 'Hornsby', 'Hornsby', '100', '1')]),
-          200,
-        ));
-    await tester.pumpWidget(MaterialApp(
-      home: MainScreen(
-        home: CarParkScreen(
-          api: CarParkApi(client: client, apiKey: 'test'),
-          locationService: _FakeLocation(),
-        ),
-      ),
-    ));
-    await tester.pumpAndSettle();
+    await _pumpMain(tester, [_facility('1', 'Hornsby', 'Hornsby', '100', '1')]);
 
-    Future<void> open(String label) async {
-      await tester.tap(find.widgetWithText(NavigationDestination, label));
-      await tester.pumpAndSettle();
-    }
-
-    int selected() =>
-        tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex;
-
-    expect(selected(), 0);
+    expect(_selectedPage(tester), 0);
     expect(find.byIcon(Icons.home), findsOneWidget);
     expect(find.byIcon(Icons.favorite_border), findsOneWidget);
     expect(find.byIcon(Icons.settings_outlined), findsOneWidget);
     await _pick(tester, 'Hornsby');
 
-    await open('Favourites');
-    expect(selected(), 1);
+    await _open(tester, 'Favourites');
+    expect(_selectedPage(tester), 1);
     expect(find.byIcon(Icons.favorite), findsOneWidget);
     expect(find.text('Saving favourite car parks is not available yet.'), findsOneWidget);
     expect(find.byType(Card), findsNothing);
 
-    await open('Settings');
-    expect(selected(), 2);
+    await _open(tester, 'Settings');
+    expect(_selectedPage(tester), 2);
     expect(find.byIcon(Icons.settings), findsOneWidget);
     expect(find.text('There are no settings yet.'), findsOneWidget);
 
-    await open('Home');
-    expect(selected(), 0);
+    await _open(tester, 'Home');
+    expect(_selectedPage(tester), 0);
     expect(find.byType(Card), findsOneWidget);
     expect(
       tester.widget<TextField>(find.byType(TextField)).controller!.text,
@@ -814,27 +826,150 @@ void main() {
       tester.platformDispatcher.textScaleFactorTestValue = 2;
       addTearDown(tester.view.reset);
       addTearDown(tester.platformDispatcher.clearAllTestValues);
-      final client = MockClient((request) async => http.Response(
-            jsonEncode([_facility('1', 'Hornsby', 'Hornsby', '100', '1')]),
-            200,
-          ));
-      await tester.pumpWidget(MaterialApp(
-        home: MainScreen(
-          home: CarParkScreen(
-            api: CarParkApi(client: client, apiKey: 'test'),
-            locationService: _FakeLocation(),
-          ),
-        ),
-      ));
-      await tester.pumpAndSettle();
+      await _pumpMain(tester, [_facility('1', 'Hornsby', 'Hornsby', '100', '1')]);
 
       for (final label in ['Favourites', 'Settings', 'Home']) {
-        await tester.tap(find.widgetWithText(NavigationDestination, label));
-        await tester.pumpAndSettle();
+        await _open(tester, label);
         expect(tester.takeException(), isNull, reason: label);
       }
     });
   }
+
+  /// Enough car parks to scroll, all beside [_FakeLocation].
+  final many = [
+    for (var i = 0; i < 30; i++)
+      _facility('$i', 'Park $i', 'Suburb $i', '100', '1', latitude: '-33.8', longitude: '151.0'),
+  ];
+
+  double listOffset(WidgetTester tester) => tester
+      .state<ScrollableState>(find.descendant(
+        of: find.byType(ListView, skipOffstage: false),
+        matching: find.byType(Scrollable, skipOffstage: false),
+        skipOffstage: false,
+      ))
+      .position
+      .pixels;
+
+  testWidgets(
+    'a status bar tap scrolls only the page on screen',
+    (tester) async {
+      tester.view.padding = const FakeViewPadding(top: 120);
+      addTearDown(tester.view.reset);
+      await _pumpMain(tester, many);
+
+      // What iOS sends when the status bar is tapped.
+      Future<void> tapStatusBar() async {
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          SystemChannels.statusBar.name,
+          SystemChannels.statusBar.codec
+              .encodeMethodCall(const MethodCall('handleScrollToTop')),
+          (_) {},
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await tester.drag(find.byType(ListView), const Offset(0, -600));
+      await tester.pumpAndSettle();
+      final scrolled = listOffset(tester);
+      expect(scrolled, greaterThan(0));
+
+      for (final page in ['Favourites', 'Settings']) {
+        await _open(tester, page);
+        await tapStatusBar();
+        expect(listOffset(tester), scrolled, reason: page);
+      }
+
+      await _open(tester, 'Home');
+      expect(listOffset(tester), scrolled);
+      await tapStatusBar();
+      expect(listOffset(tester), 0);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
+  testWidgets('Page Down scrolls only the page on screen', (tester) async {
+    await _pumpMain(tester, many);
+
+    Future<void> pageDown() async {
+      await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+
+    await pageDown();
+    final scrolled = listOffset(tester);
+    expect(scrolled, greaterThan(0));
+
+    await _open(tester, 'Settings');
+    await pageDown();
+    expect(listOffset(tester), scrolled);
+
+    await _open(tester, 'Home');
+    await pageDown();
+    expect(listOffset(tester), greaterThan(scrolled));
+  });
+
+  testWidgets('back returns to Home before leaving the app', (tester) async {
+    await _pumpMain(tester, [_facility('1', 'Hornsby', 'Hornsby', '100', '1')]);
+
+    for (final page in ['Favourites', 'Settings']) {
+      await _open(tester, page);
+      expect(await tester.binding.handlePopRoute(), isTrue, reason: page);
+      await tester.pumpAndSettle();
+      expect(_selectedPage(tester), 0, reason: page);
+    }
+
+    // Left to the system, which leaves the app.
+    expect(await tester.binding.handlePopRoute(), isFalse);
+  });
+
+  testWidgets('leaving Home without a tap abandons a half-typed search', (tester) async {
+    await _pumpMain(tester, [
+      _facility('1', 'Hornsby', 'Hornsby', '100', '1'),
+      _facility('2', 'Kiama', 'Kiama', '42', '6'),
+    ]);
+    final field = find.byType(TextField);
+
+    // As a screen reader does it, with no touch outside the search box.
+    Future<String> typeThenSwitch(String typed) async {
+      await tester.tap(field);
+      await tester.enterText(field, typed);
+      await tester.pumpAndSettle();
+      tester.widget<NavigationBar>(find.byType(NavigationBar)).onDestinationSelected!(1);
+      await tester.pumpAndSettle();
+      expect(_suggestionList, findsNothing);
+      await _open(tester, 'Home');
+      return tester.widget<TextField>(field).controller!.text;
+    }
+
+    expect(await typeThenSwitch('Kia'), isEmpty);
+
+    await _pick(tester, 'Hornsby');
+    expect(await typeThenSwitch('Kia'), 'Hornsby');
+    expect(find.widgetWithText(Card, 'Hornsby'), findsOneWidget);
+
+    // The search box carries on working.
+    await _pick(tester, 'Kiama');
+    expect(find.widgetWithText(Card, 'Kiama'), findsOneWidget);
+  });
+
+  testWidgets('a spinner stops animating while its page is hidden', (tester) async {
+    await _pumpMain(
+      tester,
+      [_facility('1', 'Hornsby', 'Hornsby', '100', '1')],
+      location: _SlowLocation(),
+      settle: false,
+    );
+    expect(tester.binding.hasScheduledFrame, isTrue);
+
+    // Settles only if nothing is still animating.
+    await _open(tester, 'Settings');
+    expect(tester.binding.hasScheduledFrame, isFalse);
+
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Home'));
+    await _pumpFrames(tester);
+    expect(tester.binding.hasScheduledFrame, isTrue);
+  });
 
   testWidgets('refreshing follows the user to a new location', (tester) async {
     final location = _FakeLocation();
