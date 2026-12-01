@@ -13,6 +13,7 @@ class Favourites extends ChangeNotifier {
   List<String>? _ids;
   bool _failed = false;
   bool _disposed = false;
+  Future<void>? _loading;
 
   bool get isLoaded => _ids != null;
 
@@ -23,8 +24,14 @@ class Favourites extends ChangeNotifier {
 
   bool contains(String id) => _ids?.contains(id) ?? false;
 
-  /// Reads the saved favourites. Never throws.
-  Future<void> load() async {
+  /// Reads the saved favourites, unless that has been done. Calls made while
+  /// they are being read share the one attempt. Never throws.
+  Future<void> load() {
+    if (isLoaded) return Future.value();
+    return _loading ??= _read().whenComplete(() => _loading = null);
+  }
+
+  Future<void> _read() async {
     try {
       _ids = [...?await _preferences.getStringList(_storageKey)];
       _failed = false;

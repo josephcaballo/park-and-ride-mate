@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 
@@ -153,7 +154,10 @@ class _CarParkScreenState extends State<CarParkScreen> {
 
   /// Every car park, whether or not the location is known yet.
   Future<List<CarPark>> _load() async {
-    final carParks = await _feed.latest;
+    final request = _feed.latest;
+    final carParks = await request;
+    // Overtaken by a newer refresh, which has the say.
+    if (!identical(request, _feed.latest)) return carParks;
     _carParks = carParks;
     // Keep the search only if it still matches.
     final search = _search;
@@ -267,7 +271,12 @@ class _CarParkScreenState extends State<CarParkScreen> {
           ),
         ],
       ),
-      body: CarParksView(future: _future, onRetry: _reload, builder: _buildContent),
+      body: CarParksView(
+        feed: _feed,
+        future: _future,
+        onRetry: _reload,
+        builder: _buildContent,
+      ),
     );
   }
 
@@ -453,8 +462,8 @@ class _SearchField extends StatelessWidget {
         // Puts the box back in step with the results being shown.
         void restore() => controller.text = selected ?? '';
 
-        // Leaving the page abandons a half-typed search, however it is done.
-        return _WhenHidden(
+        final field = _WhenHidden(
+          // Leaving the page abandons a half-typed search, however it is done.
           onHidden: restore,
           child: TextField(
             controller: controller,
@@ -503,6 +512,12 @@ class _SearchField extends StatelessWidget {
             },
           ),
         );
+        return _FollowChanges(
+          controller: controller,
+          selected: selected,
+          names: names,
+          child: field,
+        );
       },
     );
     final media = MediaQuery.of(context);
@@ -514,6 +529,53 @@ class _SearchField extends StatelessWidget {
       child: autocomplete,
     );
   }
+}
+
+/// Brings the search box up to date when a refresh drops the search or changes
+/// the names that can be searched.
+class _FollowChanges extends StatefulWidget {
+  const _FollowChanges({
+    required this.controller,
+    required this.selected,
+    required this.names,
+    required this.child,
+  });
+
+  final TextEditingController controller;
+  final String? selected;
+  final List<String> names;
+  final Widget child;
+
+  @override
+  State<_FollowChanges> createState() => _FollowChangesState();
+}
+
+class _FollowChangesState extends State<_FollowChanges> {
+  @override
+  void didUpdateWidget(_FollowChanges oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A search made in the box has already changed its text, unlike one that
+    // was changed from outside.
+    final replaced = oldWidget.selected != widget.selected &&
+        widget.controller.text == oldWidget.selected;
+    final renamed = !listEquals(oldWidget.names, widget.names);
+    if (!replaced && !renamed) return;
+    // After the build, as changing the text rebuilds the suggestions.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final controller = widget.controller;
+      if (replaced) controller.text = widget.selected ?? '';
+      if (renamed) {
+        // Suggestions are only worked out again when the text changes.
+        final value = controller.value;
+        controller.text = '${value.text} ';
+        controller.value = value;
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 /// Calls [onHidden] after the page containing it is switched away from.

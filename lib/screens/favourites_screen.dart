@@ -51,6 +51,7 @@ class FavouritesScreen extends StatelessWidget {
             );
           }
           return CarParksView(
+            feed: feed,
             future: feed.latest,
             onRetry: feed.refresh,
             builder: _buildList,

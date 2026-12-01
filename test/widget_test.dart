@@ -97,10 +97,18 @@ final class _FlakyStorage extends InMemorySharedPreferencesAsync {
   bool failReads = false;
   bool failWrites = false;
 
+  /// While set, reads wait for it.
+  Completer<void>? holdReads;
+  int reads = 0;
+
   @override
   Future<List<String>?> getStringList(String key, SharedPreferencesOptions options) async {
+    reads++;
     if (failReads) throw PlatformException(code: 'read');
-    return super.getStringList(key, options);
+    final value = await super.getStringList(key, options);
+    final copy = value == null ? null : [...value];
+    await holdReads?.future;
+    return copy;
   }
 
   @override
@@ -1588,6 +1596,265 @@ void main() {
           );
         }
       }
+    });
+  });
+
+  group('when something goes wrong', () {
+    final hornsby = _facility('1', 'Hornsby', 'Hornsby', '100', '1');
+    final kiama = _facility('2', 'Kiama', 'Kiama', '100', '2');
+
+    /// The app, with each request answered when the test chooses.
+    Future<List<Completer<http.Response>>> pumpHeld(WidgetTester tester) async {
+      final requests = <Completer<http.Response>>[];
+      final client = MockClient((request) {
+        requests.add(Completer());
+        return requests.last.future;
+      });
+      await tester.pumpWidget(MaterialApp(
+        home: MainScreen(
+          api: CarParkApi(client: client, apiKey: 'test'),
+          locationService: _FakeLocation(),
+        ),
+      ));
+      await _pumpFrames(tester);
+      return requests;
+    }
+
+    Future<void> answer(
+      WidgetTester tester,
+      Completer<http.Response> request,
+      List<Map<String, dynamic>>? facilities,
+    ) async {
+      request.complete(facilities == null
+          ? http.Response('', 500)
+          : http.Response(jsonEncode(facilities), 200));
+      await _pumpFrames(tester);
+    }
+
+    Future<void> refresh(WidgetTester tester) async {
+      await tester.tap(find.byTooltip('Refresh'));
+      await _pumpFrames(tester);
+    }
+
+    const warning = 'Could not refresh. Showing the last readings.';
+
+    testWidgets('a failed refresh keeps the cards on both pages', (tester) async {
+      tester.view.physicalSize = const Size(400, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await SharedPreferencesAsync()
+          .setStringList('favourite_car_parks', [for (var i = 0; i < 12; i++) '$i']);
+      final many = [
+        for (var i = 0; i < 30; i++)
+          _facility('$i', 'Park $i', 'Suburb $i', '100', '1',
+              latitude: '-33.8', longitude: '151.0'),
+      ];
+      final requests = await pumpHeld(tester);
+      await answer(tester, requests[0], many);
+
+      ScrollPosition position() => tester
+          .state<ScrollableState>(find
+              .descendant(of: find.byType(RefreshIndicator), matching: find.byType(Scrollable))
+              .first)
+          .position;
+      position().jumpTo(600);
+      await _open(tester, 'Favourites');
+      position().jumpTo(300);
+      await tester.pumpAndSettle();
+
+      await refresh(tester);
+      await answer(tester, requests[1], null);
+      expect(find.text(warning), findsOneWidget);
+      expect(find.text('Car Park API returned 500.'), findsNothing);
+      expect(find.byType(Card), findsWidgets);
+      expect(position().pixels, 300);
+      await _open(tester, 'Home');
+      expect(find.byType(TextField), findsOneWidget);
+      expect(position().pixels, 600);
+
+      // Retrying keeps the cards too, and the warning goes.
+      await tester.tap(find.widgetWithText(SnackBarAction, 'Retry'));
+      await _pumpFrames(tester);
+      expect(requests, hasLength(3));
+      expect(find.byType(Card), findsWidgets);
+      await answer(tester, requests[2], many);
+      expect(find.text(warning), findsNothing);
+      expect(position().pixels, 600);
+    });
+
+    testWidgets('another refresh withdraws the warning', (tester) async {
+      final requests = await pumpHeld(tester);
+      await answer(tester, requests[0], [hornsby]);
+      await refresh(tester);
+      await answer(tester, requests[1], null);
+      expect(find.text(warning), findsOneWidget);
+
+      await refresh(tester);
+      expect(find.text(warning), findsNothing);
+      await answer(tester, requests[2], [hornsby]);
+      expect(find.text(warning), findsNothing);
+    });
+
+    testWidgets('a failed first load shows only the error page', (tester) async {
+      final requests = await pumpHeld(tester);
+      await answer(tester, requests[0], null);
+      expect(find.text('Car Park API returned 500.'), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('the search box follows a refresh that changes the names', (tester) async {
+      final requests = await pumpHeld(tester);
+      await answer(tester, requests[0], [hornsby, kiama]);
+      final field = find.byType(TextField);
+      String box() => tester.widget<TextField>(field).controller!.text;
+      await _pick(tester, 'Kiama');
+
+      // The searched name goes, and a new one arrives.
+      await refresh(tester);
+      await answer(tester, requests[1], [
+        hornsby,
+        _facility('3', 'Penrith', 'Penrith', '100', '3'),
+      ]);
+      await tester.pumpAndSettle();
+      expect(box(), isEmpty);
+      expect(find.byType(Card), findsNWidgets(2));
+      await tester.tap(field);
+      await tester.pumpAndSettle();
+      expect(_suggestion('Penrith'), findsOneWidget);
+      expect(_suggestion('Kiama'), findsNothing);
+
+      // Open suggestions are brought up to date, keeping what was typed.
+      await tester.enterText(field, 'K');
+      await tester.pumpAndSettle();
+      expect(_suggestionList, findsNothing);
+      tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.refresh)).onPressed!();
+      await _pumpFrames(tester);
+      await answer(tester, requests[2], [hornsby, kiama]);
+      await tester.pumpAndSettle();
+      expect(box(), 'K');
+      expect(_suggestion('Kiama'), findsOneWidget);
+    });
+
+    testWidgets('a search that survives a refresh stays in the box', (tester) async {
+      final requests = await pumpHeld(tester);
+      await answer(tester, requests[0], [hornsby, kiama]);
+      await _pick(tester, 'Kiama');
+      await refresh(tester);
+      await answer(tester, requests[1], [kiama]);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'Kiama');
+      expect(find.widgetWithText(Card, 'Kiama'), findsOneWidget);
+    });
+
+    testWidgets('an older refresh that finishes late changes nothing', (tester) async {
+      final requests = await pumpHeld(tester);
+      await answer(tester, requests[0], [hornsby, kiama]);
+      await _pick(tester, 'Kiama');
+      await refresh(tester);
+      await refresh(tester);
+
+      await answer(tester, requests[2], [
+        hornsby,
+        _facility('2', 'Kiama', 'Kiama', '100', '40'),
+      ]);
+      // Older data, without the car park searched for.
+      await answer(tester, requests[1], [hornsby]);
+      await tester.pumpAndSettle();
+      String box() => tester.widget<TextField>(find.byType(TextField)).controller!.text;
+      expect(box(), 'Kiama');
+      expect(find.text('60'), findsOneWidget);
+      expect(find.textContaining('km (straight-line)'), findsOneWidget);
+
+      // Nor is it what a later failure falls back on.
+      await refresh(tester);
+      await answer(tester, requests[3], null);
+      expect(find.text('60'), findsOneWidget);
+      expect(box(), 'Kiama');
+    });
+
+    testWidgets('a stalled request gives up', (tester) async {
+      final requests = await pumpHeld(tester);
+      await tester.pump(const Duration(seconds: 21));
+      await _pumpFrames(tester);
+      const message = 'The car park data took too long to load. Please try again.';
+      expect(find.text(message), findsOneWidget);
+
+      await tester.tap(find.text('Retry'));
+      await _pumpFrames(tester);
+      await answer(tester, requests[1], [hornsby]);
+      await refresh(tester);
+      await tester.pump(const Duration(seconds: 21));
+      await _pumpFrames(tester);
+      expect(find.text(warning), findsOneWidget);
+      expect(find.bySemanticsLabel('Refreshing'), findsNothing);
+      expect(find.byType(Card), findsOneWidget);
+    });
+
+    testWidgets('hearts tapped while the favourites are re-read are all kept',
+        (tester) async {
+      final storage = _FlakyStorage();
+      SharedPreferencesAsyncPlatform.instance = storage;
+      await SharedPreferencesAsync().setStringList('favourite_car_parks', ['old']);
+      storage.failReads = true;
+      await _pumpMain(tester, [hornsby, kiama]);
+      expect(tester.takeException(), isA<PlatformException>());
+
+      storage
+        ..failReads = false
+        ..holdReads = Completer();
+      await tester.tap(find.byTooltip('Add Hornsby to favourites'));
+      await tester.pump();
+      await tester.tap(find.byTooltip('Add Kiama to favourites'));
+      await tester.pump();
+      storage.holdReads!.complete();
+      await tester.pumpAndSettle();
+
+      // One read at launch and one shared by both taps.
+      expect(storage.reads, 2);
+      expect(
+        await SharedPreferencesAsync().getStringList('favourite_car_parks'),
+        ['old', '1', '2'],
+      );
+    });
+
+    testWidgets('warnings about favourites go once they no longer apply', (tester) async {
+      final storage = _FlakyStorage();
+      SharedPreferencesAsyncPlatform.instance = storage;
+      storage.failReads = true;
+      await _pumpMain(tester, [hornsby, kiama]);
+      expect(tester.takeException(), isA<PlatformException>());
+
+      Future<void> tap(String tooltip) async {
+        await tester.tap(find.byTooltip(tooltip));
+        await tester.pumpAndSettle();
+      }
+
+      await tap('Add Hornsby to favourites');
+      expect(tester.takeException(), isA<PlatformException>());
+      expect(find.textContaining('Could not read'), findsOneWidget);
+      storage.failReads = false;
+      await tap('Add Hornsby to favourites');
+      expect(find.byType(SnackBar), findsNothing);
+
+      storage.failWrites = true;
+      await tap('Add Kiama to favourites');
+      expect(tester.takeException(), isA<PlatformException>());
+      expect(find.textContaining('Could not save'), findsOneWidget);
+      // A later change saves the whole list.
+      storage.failWrites = false;
+      await tap('Remove Hornsby from favourites');
+      expect(find.byType(SnackBar), findsNothing);
+      expect(await SharedPreferencesAsync().getStringList('favourite_car_parks'), ['2']);
+
+      // A warning closed by hand leaves nothing behind to withdraw.
+      storage.failWrites = true;
+      await tap('Remove Kiama from favourites');
+      expect(tester.takeException(), isA<PlatformException>());
+      await tap('Close');
+      storage.failWrites = false;
+      await tap('Add Kiama to favourites');
+      expect(find.byType(SnackBar), findsNothing);
+      expect(tester.takeException(), isNull);
     });
   });
 

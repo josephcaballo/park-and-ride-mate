@@ -29,11 +29,11 @@ State is held in `StatefulWidget`s, with two `ChangeNotifier`s owned by `MainScr
 - `lib/screens/main_screen.dart` — the navigation bar and an `IndexedStack` of pages, so each keeps its state.
 - `lib/screens/coming_soon_screen.dart` — the placeholder for Settings.
 - `lib/screens/favourites_screen.dart` — the favourite car parks in a `ReorderableListView`.
-- `lib/services/car_park_feed.dart` — `CarParkFeed`, the latest request shared by the pages.
+- `lib/services/car_park_feed.dart` — `CarParkFeed`, the latest request shared by the pages, and the last data fetched.
 - `lib/services/favourites.dart` — `Favourites`, ordered facility ids saved with `SharedPreferencesAsync`.
-- `lib/widgets/` — the car park card (with its favourite button), `CarParksView` (loading, error and refresh states), the centred message view and the failed-save warning.
+- `lib/widgets/` — the car park card (with its favourite button), `CarParksView` (loading, error and refresh states), the centred message view and the snack bar warnings.
 - `lib/models/car_park.dart` — `CarPark` parsing and availability rules.
-- `lib/services/car_park_api.dart` — one request to `/v1/carpark/full-list`; drops facilities with no spaces.
+- `lib/services/car_park_api.dart` — one request to `/v1/carpark/full-list`, limited to 20 seconds; drops facilities with no spaces.
 - `lib/services/location_service.dart` — device position through `geolocator`, with a 15 second limit.
 - `lib/services/route_service.dart` — driving estimates from the public OSRM demo server. Its call is commented out (see the TODO in the screen); only `TravelEstimate` is in use. Re-enabling it sends the user's location to that server.
 - `lib/screens/car_park_screen.dart` — screen state plus the private widgets for the search box and distance line.
@@ -55,7 +55,8 @@ State is held in `StatefulWidget`s, with two `ChangeNotifier`s owned by `MainScr
 - Back returns to Home before it leaves the app.
 - Favourites are listed at any distance, in the order the user set, which is kept across restarts. New ones go to the end. Touching and holding a card moves it.
 - A favourite missing from the data stays saved, in its place.
-- Both pages show the same data, and refreshing either updates both. The cards stay on screen while it loads, so each page keeps its place.
+- Both pages show the same data, and refreshing either updates both. The cards stay on screen while it loads and if it fails (with a warning and retry), so each page keeps its place. The full-page error is only for when there is no data.
+- A request overtaken by a newer one must not change any state.
 - If favourites cannot be read, a heart retries and only ever adds. A failed save is reported with a retry.
 
 ## Gotchas
@@ -67,7 +68,9 @@ State is held in `StatefulWidget`s, with two `ChangeNotifier`s owned by `MainScr
 - Hidden pages get a different `PrimaryScrollController`, not `PrimaryScrollController.none`, which rebuilds the list and loses its scroll position.
 - Each page sits in its own `Overlay`, so that search suggestions and dragged cards stay above the navigation bar and are hidden with their page.
 - The `ValueKey` on the results `Expanded` keeps the list's scroll position when the layout turns compact or back.
-- `Favourites` ignores changes until it has read the saved list, so that it cannot overwrite it.
+- `Favourites` ignores changes until it has read the saved list, so that it cannot overwrite it. Concurrent `load` calls share one read.
+- Show snack bars through `showWarning`, which keeps one at a time; `withdrawWarning` relies on that.
+- The search box stays mounted during a refresh, so `_FollowChanges` updates its text and suggestions.
 - The card's description excludes the favourite button, which names its car park. In the reorderable list (`inReorderableList`) the description must not be its own semantics node, or it loses the move actions.
 
 ## Testing

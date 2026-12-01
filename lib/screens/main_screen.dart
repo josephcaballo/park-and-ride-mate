@@ -5,6 +5,7 @@ import '../services/car_park_api.dart';
 import '../services/car_park_feed.dart';
 import '../services/favourites.dart';
 import '../services/location_service.dart';
+import '../widgets/warnings.dart';
 import 'car_park_screen.dart';
 import 'coming_soon_screen.dart';
 import 'favourites_screen.dart';
@@ -35,6 +36,29 @@ class _MainScreenState extends State<MainScreen> {
   void initState() {
     super.initState();
     _favourites.load();
+    _feed.addListener(_watchRefresh);
+  }
+
+  /// Warns if a refresh fails while the pages carry on showing earlier data.
+  void _watchRefresh() {
+    final messenger = ScaffoldMessenger.of(context);
+    withdrawWarning(messenger, WarningTopic.refresh);
+    final request = _feed.latest;
+    request.then(
+      (_) {},
+      onError: (_) {
+        // With no earlier data, the pages explain the failure themselves.
+        if (!mounted || !identical(request, _feed.latest) || _feed.lastData == null) {
+          return;
+        }
+        showWarning(
+          messenger,
+          WarningTopic.refresh,
+          'Could not refresh. Showing the last readings.',
+          onRetry: _feed.refresh,
+        );
+      },
+    );
   }
 
   @override

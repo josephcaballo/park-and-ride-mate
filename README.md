@@ -14,7 +14,8 @@ South Wales, using live data from the Transport for NSW (TfNSW) Car Park API.
 - **Availability cards:** free and total spaces, a status label, an occupancy
   bar and the time of the reading.
 - **Refresh:** pull down on the list or tap the refresh button. The cards stay
-  on screen while new data loads. Data does not refresh on a timer.
+  on screen while new data loads, and if it fails, with an offer to retry. A
+  request gives up after 20 seconds. Data does not refresh on a timer.
 - **Favourites:** tap the heart on a card to list it on the Favourites page,
   however far away it is. Touch and hold a card there to move it. Favourites
   and their order are saved on the device.
@@ -113,7 +114,6 @@ Android and iOS.
 - The car park data has no separate figure for accessible (disabled) parking.
 - Search does not match the second part of a hyphenated word, such as "level"
   in "multi-level".
-- Overlapping refreshes could apply older data over newer data.
 - A car park sharing its name with a different suburb would show both in one
   search.
 - The iOS location permission message mentions distance, which appears only

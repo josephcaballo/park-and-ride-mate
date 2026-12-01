@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -33,6 +34,9 @@ class CarParkApi {
 
   static const _fullListUrl = 'https://api.transport.nsw.gov.au/v1/carpark/full-list';
 
+  /// How long to wait for a reply.
+  static const _timeLimit = Duration(seconds: 20);
+
   final http.Client _client;
   final String _apiKey;
 
@@ -46,10 +50,17 @@ class CarParkApi {
       );
     }
 
-    final response = await _client.get(Uri.parse(_fullListUrl), headers: {
-      'Authorization': 'apikey $_apiKey',
-      'Accept': 'application/json',
-    });
+    final http.Response response;
+    try {
+      response = await _client.get(Uri.parse(_fullListUrl), headers: {
+        'Authorization': 'apikey $_apiKey',
+        'Accept': 'application/json',
+      }).timeout(_timeLimit);
+    } on TimeoutException {
+      throw CarParkApiException(
+        'The car park data took too long to load. Please try again.',
+      );
+    }
     if (response.statusCode == 401 || response.statusCode == 403) {
       throw CarParkApiException('The API key was rejected (${response.statusCode}).');
     }

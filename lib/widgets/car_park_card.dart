@@ -4,6 +4,7 @@ import '../brand.dart';
 import '../models/car_park.dart';
 import '../services/favourites.dart';
 import 'favourites_warning.dart';
+import 'warnings.dart';
 
 /// A car park's free spaces and status.
 class CarParkCard extends StatelessWidget {
@@ -199,15 +200,16 @@ class _FavouriteButton extends StatelessWidget {
     final id = carPark.facilityId;
     if (favourites.hasFailed) {
       await favourites.load();
+      if (!messenger.mounted) return;
       if (favourites.hasFailed) {
-        if (!messenger.mounted) return;
-        messenger
-          ..hideCurrentSnackBar()
-          ..showSnackBar(const SnackBar(
-            content: Text('Could not read your favourites. Tap a heart to try again.'),
-          ));
+        showWarning(
+          messenger,
+          WarningTopic.readingFavourites,
+          'Could not read your favourites. Tap a heart to try again.',
+        );
         return;
       }
+      withdrawWarning(messenger, WarningTopic.readingFavourites);
       // The heart looked unmarked, so the aim was to mark it.
       if (favourites.contains(id)) return;
     }
