@@ -26,12 +26,12 @@ State is held in `StatefulWidget`s, with two `ChangeNotifier`s owned by `MainScr
 
 - `lib/main.dart` — loads `.env` and starts `MainScreen`.
 - `lib/brand.dart` — shared brand colours.
-- `lib/screens/main_screen.dart` — the navigation bar and an `IndexedStack` of pages, so each keeps its state.
+- `lib/screens/main_screen.dart` — the navigation bar and the pages in `SlidingPages`, so each keeps its state.
 - `lib/screens/coming_soon_screen.dart` — the placeholder for Settings.
 - `lib/screens/favourites_screen.dart` — the favourite car parks in a `ReorderableListView`.
 - `lib/services/car_park_feed.dart` — `CarParkFeed`, the latest request shared by the pages, and the last data fetched.
 - `lib/services/favourites.dart` — `Favourites`, ordered facility ids saved with `SharedPreferencesAsync`.
-- `lib/widgets/` — the car park card (with its favourite button), `CarParksView` (loading, error and refresh states), the centred message view and the snack bar warnings.
+- `lib/widgets/` — the car park card (with its favourite button), `CarParksView` (loading, error and refresh states), the centred message view, the snack bar warnings and `SlidingPages`.
 - `lib/models/car_park.dart` — `CarPark` parsing and availability rules.
 - `lib/services/car_park_api.dart` — one request to `/v1/carpark/full-list`, limited to 20 seconds; drops facilities with no spaces.
 - `lib/services/location_service.dart` — device position through `geolocator`, with a 15 second limit.
@@ -53,6 +53,7 @@ State is held in `StatefulWidget`s, with two `ChangeNotifier`s owned by `MainScr
 - The search box hint is "Search suburb" (requested wording), although car park names are searchable too.
 - Switching pages keeps each page's search and scroll position, but abandons a half-typed search. Hidden pages do not animate or respond to status bar taps or keyboard scrolling.
 - Back returns to Home before it leaves the app.
+- Changing pages slides them in the order of the navigation bar; there is no swipe gesture. A page being left cannot be used.
 - Favourites are listed at any distance, in the order the user set, which is kept across restarts. New ones go to the end. Touching and holding a card moves it.
 - A favourite missing from the data stays saved, in its place.
 - Both pages show the same data, and refreshing either updates both. The cards stay on screen while it loads and if it fails (with a warning and retry), so each page keeps its place. The full-page error is only for when there is no data.
@@ -65,6 +66,7 @@ State is held in `StatefulWidget`s, with two `ChangeNotifier`s owned by `MainScr
 - `Autocomplete` recomputes suggestions only when the text changes, so tapping a box that shows the current pick clears it.
 - A `Future` that may fail before `FutureBuilder` listens needs `..ignore()`.
 - `setState` callbacks must not return a `Future`; use a block body.
+- A page learns it has been left from `PageShown.of`, at once. `Visibility.of` stays true until it has slid out of view.
 - Hidden pages get a different `PrimaryScrollController`, not `PrimaryScrollController.none`, which rebuilds the list and loses its scroll position.
 - Each page sits in its own `Overlay`, so that search suggestions and dragged cards stay above the navigation bar and are hidden with their page.
 - The `ValueKey` on the results `Expanded` keeps the list's scroll position when the layout turns compact or back.

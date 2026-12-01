@@ -19,8 +19,9 @@ South Wales, using live data from the Transport for NSW (TfNSW) Car Park API.
 - **Favourites:** tap the heart on a card to list it on the Favourites page,
   however far away it is. Touch and hold a card there to move it. Favourites
   and their order are saved on the device.
-- **Navigation bar:** Home, Favourites and Settings. Settings is a placeholder
-  for now. On Android, Back returns to Home before leaving the app.
+- **Navigation bar:** Home, Favourites and Settings, with the pages sliding
+  across as you change. Settings is a placeholder for now. On Android, Back
+  returns to Home before leaving the app.
 
 ### Status colours
 

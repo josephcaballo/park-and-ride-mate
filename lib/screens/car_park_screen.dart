@@ -11,6 +11,7 @@ import '../services/location_service.dart';
 import '../services/route_service.dart';
 import '../widgets/car_park_card.dart';
 import '../widgets/car_parks_view.dart';
+import '../widgets/sliding_pages.dart';
 
 class CarParkScreen extends StatefulWidget {
   const CarParkScreen({
@@ -524,7 +525,7 @@ class _SearchField extends StatelessWidget {
     return MediaQuery(
       // Restoring the text of a hidden page must not announce search results.
       data: media.copyWith(
-        supportsAnnounce: media.supportsAnnounce && Visibility.of(context),
+        supportsAnnounce: media.supportsAnnounce && PageShown.of(context),
       ),
       child: autocomplete,
     );
@@ -593,7 +594,7 @@ class _WhenHiddenState extends State<_WhenHidden> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!Visibility.of(context)) {
+    if (!PageShown.of(context)) {
       // After the build, as changing the text rebuilds the suggestions.
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) widget.onHidden();
