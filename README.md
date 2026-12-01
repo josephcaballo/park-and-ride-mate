@@ -13,8 +13,8 @@ South Wales, using live data from the Transport for NSW (TfNSW) Car Park API.
   your straight-line distance to it.
 - **Availability cards:** free and total spaces, a status label, an occupancy
   bar and the time of the reading.
-- **Refresh:** pull down on the list or tap the refresh button. Data does not
-  refresh on a timer.
+- **Refresh:** pull down on the list or tap the refresh button. The cards stay
+  on screen while new data loads. Data does not refresh on a timer.
 - **Favourites:** tap the heart on a card to list it on the Favourites page,
   however far away it is. Touch and hold a card there to move it. Favourites
   and their order are saved on the device.
@@ -37,7 +37,7 @@ Availability is an estimate and may differ from actual parking.
 
 Location is used to list nearby car parks and measure distances. It is updated
 at launch, on refresh or retry, when you pick a search and when you return to
-the app.
+the app. A refresh from Favourites never asks for location permission.
 
 Search works while the location is loading or unavailable. If an update fails,
 the app keeps using your last known position and says so.

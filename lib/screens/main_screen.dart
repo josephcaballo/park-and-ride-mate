@@ -82,25 +82,24 @@ class _MainScreenState extends State<MainScreen> {
         if (!didPop) _show(0);
       },
       child: Scaffold(
-        // Pop-ups such as search suggestions stop above the navigation bar.
-        body: Overlay.wrap(
-          // Keeps every page alive, so a search survives a visit to another page.
-          child: IndexedStack(
-            index: _index,
-            sizing: StackFit.expand,
-            children: [
-              for (final (index, page) in pages.indexed)
-                // Hidden pages do not animate.
-                TickerMode(
-                  enabled: index == _index,
-                  // Swapping controllers keeps each page's scroll position.
-                  child: PrimaryScrollController(
-                    controller: index == _index ? screenScroll : _hiddenScroll,
-                    child: page,
-                  ),
+        // Keeps every page alive, so a search survives a visit to another page.
+        body: IndexedStack(
+          index: _index,
+          sizing: StackFit.expand,
+          children: [
+            for (final (index, page) in pages.indexed)
+              // Hidden pages do not animate.
+              TickerMode(
+                enabled: index == _index,
+                // Swapping controllers keeps each page's scroll position.
+                child: PrimaryScrollController(
+                  controller: index == _index ? screenScroll : _hiddenScroll,
+                  // Pop-ups such as search suggestions and dragged cards stay
+                  // above the navigation bar, and are hidden with their page.
+                  child: Overlay.wrap(child: page),
                 ),
-            ],
-          ),
+              ),
+          ],
         ),
         bottomNavigationBar: NavigationBar(
           selectedIndex: _index,

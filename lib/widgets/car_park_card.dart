@@ -3,15 +3,25 @@ import 'package:flutter/material.dart';
 import '../brand.dart';
 import '../models/car_park.dart';
 import '../services/favourites.dart';
+import 'favourites_warning.dart';
 
 /// A car park's free spaces and status.
 class CarParkCard extends StatelessWidget {
-  const CarParkCard({super.key, required this.carPark, this.favourites});
+  const CarParkCard({
+    super.key,
+    required this.carPark,
+    this.favourites,
+    this.inReorderableList = false,
+  });
 
   final CarPark carPark;
 
   /// If given, the card has a button to mark the car park as a favourite.
   final Favourites? favourites;
+
+  /// Whether the card's description joins the surrounding list item's, so that
+  /// screen readers offer the item's move actions with it.
+  final bool inReorderableList;
 
   /// "Updated 6:06 PM", with the date too if the reading is not from today.
   static String? _updated(BuildContext context, String? messageDate) {
@@ -102,18 +112,8 @@ class CarParkCard extends StatelessWidget {
 
     // Keeps the first row clear of the favourite button, which sits over it.
     final buttonSpace = SizedBox(width: favourites == null ? 0 : 40);
-    final summary = Semantics(
-      container: true,
-      label: [
-        c.name,
-        ?suburb,
-        available == null
-            ? '${c.spots} spaces, availability unknown'
-            : '$available of ${c.spots} spaces available',
-        label,
-        ?updated,
-      ].join(', '),
-      excludeSemantics: true,
+    // Read as a single sentence.
+    final summary = ExcludeSemantics(
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
@@ -155,45 +155,82 @@ class CarParkCard extends StatelessWidget {
       ),
     );
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      // The button is announced apart from the card's sentence.
-      semanticContainer: false,
-      child: Stack(
-        fit: StackFit.passthrough,
-        children: [
-          summary,
-          if (favourites case final favourites?)
-            Positioned(
-              top: 0,
-              right: 0,
-              child: _FavouriteButton(favourites: favourites, id: c.facilityId),
-            ),
-        ],
+    // The button is announced apart from the card's sentence.
+    return Semantics(
+      container: !inReorderableList,
+      label: [
+        c.name,
+        ?suburb,
+        available == null
+            ? '${c.spots} spaces, availability unknown'
+            : '$available of ${c.spots} spaces available',
+        label,
+        ?updated,
+      ].join(', '),
+      child: Card(
+        margin: const EdgeInsets.only(bottom: 8),
+        semanticContainer: false,
+        child: Stack(
+          fit: StackFit.passthrough,
+          children: [
+            summary,
+            if (favourites case final favourites?)
+              Positioned(
+                top: 0,
+                right: 0,
+                child: _FavouriteButton(favourites: favourites, carPark: c),
+              ),
+          ],
+        ),
       ),
     );
   }
 }
 
 class _FavouriteButton extends StatelessWidget {
-  const _FavouriteButton({required this.favourites, required this.id});
+  const _FavouriteButton({required this.favourites, required this.carPark});
 
   final Favourites favourites;
-  final String id;
+  final CarPark carPark;
+
+  Future<void> _press(BuildContext context) async {
+    // Found first, as unmarking a favourite can remove this card.
+    final messenger = ScaffoldMessenger.of(context);
+    final id = carPark.facilityId;
+    if (favourites.hasFailed) {
+      await favourites.load();
+      if (favourites.hasFailed) {
+        if (!messenger.mounted) return;
+        messenger
+          ..hideCurrentSnackBar()
+          ..showSnackBar(const SnackBar(
+            content: Text('Could not read your favourites. Tap a heart to try again.'),
+          ));
+        return;
+      }
+      // The heart looked unmarked, so the aim was to mark it.
+      if (favourites.contains(id)) return;
+    }
+    await warnIfNotSaved(messenger, favourites, favourites.toggle(id));
+  }
 
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: favourites,
       builder: (context, _) {
-        final isFavourite = favourites.contains(id);
+        final isFavourite = favourites.contains(carPark.facilityId);
+        // A heart that cannot be used yet can still retry a failed read.
+        final enabled = favourites.isLoaded || favourites.hasFailed;
         return IconButton(
-          tooltip: isFavourite ? 'Remove from favourites' : 'Add to favourites',
+          tooltip: isFavourite
+              ? 'Remove ${carPark.name} from favourites'
+              : 'Add ${carPark.name} to favourites',
           icon: Icon(
             isFavourite ? Icons.favorite : Icons.favorite_border,
             color: brandBlue,
           ),
-          onPressed: favourites.isLoaded ? () => favourites.toggle(id) : null,
+          onPressed: enabled ? () => _press(context) : null,
         );
       },
     );

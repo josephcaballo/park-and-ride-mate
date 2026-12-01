@@ -31,7 +31,7 @@ State is held in `StatefulWidget`s, with two `ChangeNotifier`s owned by `MainScr
 - `lib/screens/favourites_screen.dart` — the favourite car parks in a `ReorderableListView`.
 - `lib/services/car_park_feed.dart` — `CarParkFeed`, the latest request shared by the pages.
 - `lib/services/favourites.dart` — `Favourites`, ordered facility ids saved with `SharedPreferencesAsync`.
-- `lib/widgets/` — the car park card (with its favourite button) and the centred message view.
+- `lib/widgets/` — the car park card (with its favourite button), `CarParksView` (loading, error and refresh states), the centred message view and the failed-save warning.
 - `lib/models/car_park.dart` — `CarPark` parsing and availability rules.
 - `lib/services/car_park_api.dart` — one request to `/v1/carpark/full-list`; drops facilities with no spaces.
 - `lib/services/location_service.dart` — device position through `geolocator`, with a 15 second limit.
@@ -45,7 +45,7 @@ State is held in `StatefulWidget`s, with two `ChangeNotifier`s owned by `MainScr
 - Car park data and location load independently. Search must be usable while the location is loading or unavailable.
 - With no search, only car parks within 20 km (straight-line) are listed, nearest first. Search covers every suburb and car park name at any distance.
 - A failed location update keeps the last known position, shows a notice and offers a retry.
-- Only one location request runs at a time. Automatic updates (picking a search, returning to the app) pass `askPermission: false`.
+- Only one location request runs at a time. Automatic updates (picking a search, returning to the app, a refresh from Favourites) pass `askPermission: false`.
 - The lifecycle hook is `onShow`, not `onResume`: closing a permission prompt also resumes the app, which could prompt again.
 - Occupancy may be unknown (`occupied` and `available` are null). Never treat it as zero.
 - `SpaceLevel` (green above 50% free, red below 10%, orange between) drives the card colours and labels. `Availability` follows the TfNSW formula and tells "Full" from "Almost Full".
@@ -55,7 +55,8 @@ State is held in `StatefulWidget`s, with two `ChangeNotifier`s owned by `MainScr
 - Back returns to Home before it leaves the app.
 - Favourites are listed at any distance, in the order the user set, which is kept across restarts. New ones go to the end. Touching and holding a card moves it.
 - A favourite missing from the data stays saved, in its place.
-- Both pages show the same data, and refreshing either updates both.
+- Both pages show the same data, and refreshing either updates both. The cards stay on screen while it loads, so each page keeps its place.
+- If favourites cannot be read, a heart retries and only ever adds. A failed save is reported with a retry.
 
 ## Gotchas
 
@@ -64,10 +65,10 @@ State is held in `StatefulWidget`s, with two `ChangeNotifier`s owned by `MainScr
 - A `Future` that may fail before `FutureBuilder` listens needs `..ignore()`.
 - `setState` callbacks must not return a `Future`; use a block body.
 - Hidden pages get a different `PrimaryScrollController`, not `PrimaryScrollController.none`, which rebuilds the list and loses its scroll position.
-- The pages sit in their own `Overlay`, so that search suggestions stop above the navigation bar.
+- Each page sits in its own `Overlay`, so that search suggestions and dragged cards stay above the navigation bar and are hidden with their page.
 - The `ValueKey` on the results `Expanded` keeps the list's scroll position when the layout turns compact or back.
 - `Favourites` ignores changes until it has read the saved list, so that it cannot overwrite it.
-- The favourite button sits outside the card's `excludeSemantics` node, so screen readers can use it.
+- The card's description excludes the favourite button, which names its car park. In the reorderable list (`inReorderableList`) the description must not be its own semantics node, or it loses the move actions.
 
 ## Testing
 

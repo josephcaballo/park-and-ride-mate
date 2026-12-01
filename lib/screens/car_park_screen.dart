@@ -9,7 +9,7 @@ import '../services/favourites.dart';
 import '../services/location_service.dart';
 import '../services/route_service.dart';
 import '../widgets/car_park_card.dart';
-import '../widgets/message_view.dart';
+import '../widgets/car_parks_view.dart';
 
 class CarParkScreen extends StatefulWidget {
   const CarParkScreen({
@@ -95,14 +95,18 @@ class _CarParkScreenState extends State<CarParkScreen> {
   void _showLatest() {
     setState(() {
       _future = _load()..ignore();
+      // Another page's refresh must not interrupt the user with a prompt.
+      _updateLocation(askPermission: false);
     });
   }
 
+  /// A refresh or retry from this page.
   void _reload() {
-    _feed.refresh();
+    // First, so that this lookup is the one running and it may prompt.
     setState(() {
       _updateLocation();
     });
+    _feed.refresh();
   }
 
   /// Straight-line distance from the user, or infinity if either position is
@@ -263,18 +267,7 @@ class _CarParkScreenState extends State<CarParkScreen> {
           ),
         ],
       ),
-      body: FutureBuilder<List<CarPark>>(
-        future: _future,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snapshot.hasError) {
-            return MessageView(message: '${snapshot.error}', onRetry: _reload);
-          }
-          return _buildContent(snapshot.requireData);
-        },
-      ),
+      body: CarParksView(future: _future, onRetry: _reload, builder: _buildContent),
     );
   }
 

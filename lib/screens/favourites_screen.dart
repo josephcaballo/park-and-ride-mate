@@ -5,6 +5,8 @@ import '../models/car_park.dart';
 import '../services/car_park_feed.dart';
 import '../services/favourites.dart';
 import '../widgets/car_park_card.dart';
+import '../widgets/car_parks_view.dart';
+import '../widgets/favourites_warning.dart';
 import '../widgets/message_view.dart';
 
 /// The favourite car parks, however far away, in the user's order. Touching and
@@ -48,17 +50,10 @@ class FavouritesScreen extends StatelessWidget {
               message: 'No favourites added. Tap the heart on a car park to add it here.',
             );
           }
-          return FutureBuilder<List<CarPark>>(
+          return CarParksView(
             future: feed.latest,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState != ConnectionState.done) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              if (snapshot.hasError) {
-                return MessageView(message: '${snapshot.error}', onRetry: feed.refresh);
-              }
-              return _buildList(snapshot.requireData);
-            },
+            onRetry: feed.refresh,
+            builder: _buildList,
           );
         },
       ),
@@ -105,12 +100,20 @@ class FavouritesScreen extends StatelessWidget {
                   itemBuilder: (context, index) => ReorderableDelayedDragStartListener(
                     key: ValueKey(shown[index].facilityId),
                     index: index,
-                    child: CarParkCard(carPark: shown[index], favourites: favourites),
+                    child: CarParkCard(
+                      carPark: shown[index],
+                      favourites: favourites,
+                      inReorderableList: true,
+                    ),
                   ),
                   onReorderItem: (from, to) {
                     final ids = [for (final c in shown) c.facilityId];
                     ids.insert(to, ids.removeAt(from));
-                    favourites.reorder(ids);
+                    warnIfNotSaved(
+                      ScaffoldMessenger.of(context),
+                      favourites,
+                      favourites.reorder(ids),
+                    );
                   },
                   footer: compact ? const EstimateDisclaimer() : null,
                 ),

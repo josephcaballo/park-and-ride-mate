@@ -35,25 +35,39 @@ class Favourites extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  /// Adds [id] to the end of the favourites, or removes it.
-  void toggle(String id) {
+  /// Adds [id] to the end of the favourites, or removes it. False if the change
+  /// could not be saved.
+  Future<bool> toggle(String id) async {
     final ids = _ids;
-    if (ids == null) return;
+    if (ids == null) return false;
     if (!ids.remove(id)) ids.add(id);
-    _changed();
+    return _changed();
   }
 
   /// Puts the favourites listed in [reordered] into that order. Any others stay
-  /// where they are.
-  void reorder(List<String> reordered) {
+  /// where they are. False if the change could not be saved.
+  Future<bool> reorder(List<String> reordered) async {
     final ids = _ids;
-    if (ids == null) return;
+    if (ids == null) return false;
     final moved = reordered.toSet();
     final next = reordered.iterator;
     _ids = [
       for (final id in ids) moved.contains(id) ? (next..moveNext()).current : id,
     ];
-    _changed();
+    return _changed();
+  }
+
+  /// Writes the favourites to the device. False if that failed.
+  Future<bool> save() async {
+    final ids = _ids;
+    if (ids == null) return false;
+    try {
+      await _preferences.setStringList(_storageKey, [...ids]);
+      return true;
+    } catch (error, stack) {
+      _report(error, stack, 'while saving the favourites');
+      return false;
+    }
   }
 
   @override
@@ -62,17 +76,9 @@ class Favourites extends ChangeNotifier {
     super.dispose();
   }
 
-  void _changed() {
+  Future<bool> _changed() {
     notifyListeners();
-    _save([..._ids!]);
-  }
-
-  Future<void> _save(List<String> ids) async {
-    try {
-      await _preferences.setStringList(_storageKey, ids);
-    } catch (error, stack) {
-      _report(error, stack, 'while saving the favourites');
-    }
+    return save();
   }
 
   static void _report(Object error, StackTrace stack, String activity) {
