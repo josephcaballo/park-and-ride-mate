@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-`peak_to_park_n_ride` is a Flutter app (version 1.0.0+1, early development) that shows free spaces at Park&Ride car parks in New South Wales, using the Transport for NSW (TfNSW) Car Park API. A bottom navigation bar switches between Home (the car park screen), Favourites (marked car parks, in the user's order) and Settings (a placeholder). See `README.md` for user-facing behaviour, setup and known limitations.
+`peak_to_park_n_ride` is a Flutter app (version 1.0.0+1, early development) that shows free spaces at Park&Ride car parks in New South Wales, using the Transport for NSW (TfNSW) Car Park API. A bottom navigation bar switches between Home (the car park screen), Favourites (marked car parks, in the user's order) and Settings (about the app, its version and a feedback link). See `README.md` for user-facing behaviour, setup and known limitations.
 
 ## Commands
 
@@ -27,18 +27,18 @@ State is held in `StatefulWidget`s, with two `ChangeNotifier`s owned by `MainScr
 - `lib/main.dart` — loads `.env` and starts `MainScreen`.
 - `lib/brand.dart` — shared brand colours.
 - `lib/screens/main_screen.dart` — the navigation bar and the pages in `SlidingPages`, so each keeps its state.
-- `lib/screens/coming_soon_screen.dart` — the placeholder for Settings.
+- `lib/screens/settings_screen.dart` — the app description, version (`package_info_plus`) and a `mailto:` feedback link opened with `url_launcher`.
 - `lib/screens/favourites_screen.dart` — the favourite car parks in a `ReorderableListView`.
 - `lib/services/car_park_feed.dart` — `CarParkFeed`, the latest request shared by the pages, and the last data fetched.
 - `lib/services/favourites.dart` — `Favourites`, ordered facility ids saved with `SharedPreferencesAsync`.
-- `lib/widgets/` — the car park card (with its favourite button), `CarParksView` (loading, error and refresh states), the centred message view, the snack bar warnings and `SlidingPages`.
+- `lib/widgets/` — the car park card (with its favourite button), `CarParksView` (loading, error and refresh states), the centred message view, the logo, the snack bar warnings and `SlidingPages`.
 - `lib/models/car_park.dart` — `CarPark` parsing and availability rules.
 - `lib/services/car_park_api.dart` — one request to `/v1/carpark/full-list`, limited to 20 seconds; drops facilities with no spaces.
 - `lib/services/location_service.dart` — device position through `geolocator`, with a 15 second limit.
 - `lib/services/route_service.dart` — driving estimates from the public OSRM demo server. Its call is commented out (see the TODO in the screen); only `TravelEstimate` is in use. Re-enabling it sends the user's location to that server.
 - `lib/screens/car_park_screen.dart` — screen state plus the private widgets for the search box and distance line.
 
-`MainScreen` accepts `api` and `locationService` for tests; `CarParkScreen` also accepts `routeService`. Without `favourites`, its cards have no favourite button.
+`MainScreen` accepts `api`, `locationService` and `openLink` for tests; `CarParkScreen` also accepts `routeService`. Without `favourites`, its cards have no favourite button.
 
 ## Behaviour to preserve
 
@@ -58,6 +58,7 @@ State is held in `StatefulWidget`s, with two `ChangeNotifier`s owned by `MainScr
 - A favourite missing from the data stays saved, in its place.
 - Both pages show the same data, and refreshing either updates both. The cards stay on screen while it loads and if it fails (with a warning and retry), so each page keeps its place. The full-page error is only for when there is no data.
 - A request overtaken by a newer one must not change any state.
+- The feedback address is a placeholder (`feedbackEmail` in `settings_screen.dart`). If no email app opens, the address is copied and the user is told. Build the `mailto:` query by hand: `Uri(queryParameters:)` turns spaces into `+`.
 - If favourites cannot be read, a heart retries and only ever adds. A failed save is reported with a retry.
 
 ## Gotchas

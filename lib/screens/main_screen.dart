@@ -8,16 +8,17 @@ import '../services/location_service.dart';
 import '../widgets/sliding_pages.dart';
 import '../widgets/warnings.dart';
 import 'car_park_screen.dart';
-import 'coming_soon_screen.dart';
 import 'favourites_screen.dart';
+import 'settings_screen.dart';
 
 /// The app's pages, switched with a navigation bar at the bottom.
 class MainScreen extends StatefulWidget {
-  const MainScreen({super.key, this.api, this.locationService});
+  const MainScreen({super.key, this.api, this.locationService, this.openLink});
 
   /// Injectable for tests.
   final CarParkApi? api;
   final LocationService? locationService;
+  final Future<bool> Function(Uri link)? openLink;
 
   @override
   State<MainScreen> createState() => _MainScreenState();
@@ -92,11 +93,7 @@ class _MainScreenState extends State<MainScreen> {
         locationService: widget.locationService,
       ),
       FavouritesScreen(feed: _feed, favourites: _favourites),
-      const ComingSoonScreen(
-        title: 'Settings',
-        icon: Icons.settings_outlined,
-        message: 'There are no settings yet.',
-      ),
+      SettingsScreen(openLink: widget.openLink),
     ];
     final screenScroll = PrimaryScrollController.of(context);
 

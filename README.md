@@ -20,8 +20,11 @@ South Wales, using live data from the Transport for NSW (TfNSW) Car Park API.
   however far away it is. Touch and hold a card there to move it. Favourites
   and their order are saved on the device.
 - **Navigation bar:** Home, Favourites and Settings, with the pages sliding
-  across as you change. Settings is a placeholder for now. On Android, Back
-  returns to Home before leaving the app.
+  across as you change. On Android, Back returns to Home before leaving the
+  app.
+- **Settings:** about the app, its version and a link to email feedback to
+  `feedback@peaktoparknride.com` (a placeholder address). Without an email
+  app, the address is copied instead.
 
 ### Status colours
 
