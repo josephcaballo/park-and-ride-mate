@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -15,6 +16,7 @@ import 'package:shared_preferences_platform_interface/shared_preferences_async_p
 
 import 'package:peak_to_park_n_ride/brand.dart';
 import 'package:peak_to_park_n_ride/main.dart';
+import 'package:peak_to_park_n_ride/models/busy_times.dart';
 import 'package:peak_to_park_n_ride/models/car_park.dart';
 import 'package:peak_to_park_n_ride/screens/car_park_screen.dart';
 import 'package:peak_to_park_n_ride/screens/main_screen.dart';
@@ -23,6 +25,7 @@ import 'package:peak_to_park_n_ride/services/car_park_api.dart';
 import 'package:peak_to_park_n_ride/services/location_service.dart';
 import 'package:peak_to_park_n_ride/services/route_service.dart';
 import 'package:peak_to_park_n_ride/services/theme_setting.dart';
+import 'package:peak_to_park_n_ride/widgets/busy_bars.dart';
 import 'package:peak_to_park_n_ride/widgets/sliding_pages.dart';
 
 /// Defaults to coordinates about 14.5 km from where [_FakeLocation] starts.
@@ -2563,5 +2566,277 @@ void main() {
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
+  });
+
+  group('car park details', () {
+    final facilities = [
+      _facility('1', 'Hills Showground', 'Castle Hill', '200', '50'),
+      _facility('2', 'Hornsby', 'Hornsby', '100', '95'),
+    ];
+
+    /// Two readings a day for the past week: 90% full at 8 am, 10% at 2 am.
+    String history(String date) => jsonEncode([
+          {
+            'MessageDate': '${date}T08:00:00',
+            'occupancy': {'total': '180'},
+          },
+          {
+            'MessageDate': '${date}T02:00:00',
+            'occupancy': {'total': '20'},
+          },
+        ]);
+
+    Future<void> pump(
+      WidgetTester tester, {
+      int historyStatus = 200,
+      List<String>? requests,
+      LocationService? location,
+      Future<bool> Function(Uri)? openLink,
+    }) async {
+      tester.view.physicalSize = const Size(800, 2600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final client = MockClient((request) async {
+        requests?.add(request.url.toString());
+        if (request.url.path.contains('history')) {
+          return historyStatus == 200
+              ? http.Response(history(request.url.queryParameters['eventdate']!), 200)
+              : http.Response('no', historyStatus);
+        }
+        return http.Response(jsonEncode(facilities), 200);
+      });
+      await tester.pumpWidget(MaterialApp(
+        home: MainScreen(
+          themeSetting: ThemeSetting(),
+          api: CarParkApi(client: client, apiKey: 'test'),
+          locationService: location ?? _FakeLocation(),
+          openLink: openLink,
+        ),
+      ));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> openHills(WidgetTester tester) async {
+      await tester.tap(find.text('Hills Showground'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('tapping a card shows the car park in detail', (tester) async {
+      await pump(tester);
+      await openHills(tester);
+
+      expect(find.text('Car park details'), findsOneWidget);
+      expect(find.text('Hills Showground'), findsOneWidget);
+      expect(find.text('Castle Hill'), findsOneWidget);
+      expect(find.text('200'), findsOneWidget);
+      expect(find.text('150'), findsOneWidget);
+      expect(find.text('Total spaces'), findsOneWidget);
+      expect(find.text('Available now'), findsOneWidget);
+      expect(find.textContaining('11:08 AM'), findsOneWidget);
+      expect(find.textContaining(RegExp(r'^\d+\.\d km from you')), findsOneWidget);
+      expect(find.byType(FlutterMap), findsOneWidget);
+      expect(find.textContaining('OpenStreetMap'), findsOneWidget);
+    });
+
+    testWidgets('Back returns to the list', (tester) async {
+      await pump(tester);
+      await openHills(tester);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Car park details'), findsNothing);
+      expect(find.text('Hills Showground'), findsOneWidget);
+    });
+
+    testWidgets('the heart marks a favourite without opening the details', (tester) async {
+      await pump(tester);
+      await tester.tap(find.byTooltip('Add Hills Showground to favourites'));
+      await tester.pumpAndSettle();
+      expect(find.text('Car park details'), findsNothing);
+      expect(find.byTooltip('Remove Hills Showground from favourites'), findsOneWidget);
+    });
+
+    testWidgets('a favourite opens the details too', (tester) async {
+      await pump(tester);
+      await tester.tap(find.byTooltip('Add Hills Showground to favourites'));
+      await tester.pumpAndSettle();
+      await _open(tester, 'Favourites');
+      await openHills(tester);
+      expect(find.text('Car park details'), findsOneWidget);
+      expect(find.text('Castle Hill'), findsOneWidget);
+    });
+
+    testWidgets('busy times are shown by time of day and day of the week', (tester) async {
+      final requests = <String>[];
+      await pump(tester, requests: requests);
+      await openHills(tester);
+
+      final bars = tester.widgetList<BusyBars>(find.byType(BusyBars)).toList();
+      expect(bars, hasLength(2));
+      expect(bars[0].values, hasLength(24));
+      expect(bars[0].values[8], closeTo(0.9, 1e-9));
+      expect(bars[0].values[2], closeTo(0.1, 1e-9));
+      expect(bars[0].values[5], isNull);
+      expect(bars[0].description, contains('Busiest around 8:00 AM, about 90% full'));
+      expect(bars[0].description, contains('Quietest around 2:00 AM, about 10% full'));
+      expect(bars[1].values, hasLength(7));
+      expect(bars[1].values.every((v) => v != null), isTrue);
+      expect(bars[1].highlight, DateTime.now().weekday - 1);
+      expect(find.text('By time of day'), findsOneWidget);
+      expect(find.text('By day of the week'), findsOneWidget);
+      // A week of days, a request each.
+      expect(requests.where((r) => r.contains('history')), hasLength(7));
+      expect(requests.where((r) => r.contains('facility=1')), hasLength(7));
+    });
+
+    testWidgets('busy times that cannot be loaded say so, and can be retried', (tester) async {
+      await pump(tester, historyStatus: 500);
+      await openHills(tester);
+      expect(find.textContaining('Busy times are not available'), findsOneWidget);
+      expect(find.byType(BusyBars), findsNothing);
+      // The rest of the page is unaffected.
+      expect(find.text('200'), findsOneWidget);
+      expect(find.byType(FlutterMap), findsOneWidget);
+    });
+
+    testWidgets('without a position, the distance says why and can be retried', (tester) async {
+      final location = _FakeLocation()..error = LocationException('Location permission was denied.');
+      await pump(tester, location: location);
+      await _pick(tester, 'Castle Hill');
+      await openHills(tester);
+      expect(find.text('Location permission was denied.'), findsOneWidget);
+
+      location.error = null;
+      await tester.tap(find.widgetWithText(TextButton, 'Retry').first);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('km from you'), findsOneWidget);
+      // The first look-up did not prompt; the retry may.
+      expect(location.prompts.last, isTrue);
+    });
+
+    testWidgets('Open in Maps opens the car park location', (tester) async {
+      final opened = <Uri>[];
+      await pump(tester, openLink: (uri) async {
+        opened.add(uri);
+        return true;
+      });
+      await openHills(tester);
+      await tester.tap(find.text('Open in Maps'));
+      await tester.pumpAndSettle();
+      expect(opened.single.queryParameters['query'], '-33.7,150.9');
+    });
+
+    testWidgets('a car park with no location has no map or distance', (tester) async {
+      facilities.add(_facility('3', 'Nowhere', 'Hornsby', '10', '1', latitude: '', longitude: ''));
+      addTearDown(() => facilities.removeLast());
+      await pump(tester);
+      await _pick(tester, 'Hornsby');
+      await tester.tap(find.text('Nowhere'));
+      await tester.pumpAndSettle();
+      expect(find.byType(FlutterMap), findsNothing);
+      expect(find.textContaining('not available'), findsWidgets);
+    });
+
+    testWidgets('details fit a small screen with large text', (tester) async {
+      await pump(tester);
+      tester.view.physicalSize = const Size(320, 568);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+      await tester.pumpAndSettle();
+      await openHills(tester);
+      await tester.scrollUntilVisible(find.text('By day of the week'), 200);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('busy times', () {
+    OccupancyReading at(DateTime time, int occupied) =>
+        OccupancyReading(time: time, occupied: occupied);
+
+    test('average the share of spaces taken by hour and by weekday', () {
+      // 2024-11-25 was a Monday.
+      final times = BusyTimes.from([
+        at(DateTime(2024, 11, 25, 8), 50),
+        at(DateTime(2024, 11, 25, 8, 30), 100),
+        at(DateTime(2024, 11, 26, 8), 25),
+        at(DateTime(2024, 11, 26, 14), 200), // more than the spaces
+      ], spots: 100);
+
+      expect(times.byHour[8], closeTo((0.5 + 1 + 0.25) / 3, 1e-9));
+      expect(times.byHour[14], 1.0);
+      expect(times.byHour[3], isNull);
+      expect(times.byWeekday[0], closeTo(0.75, 1e-9));
+      expect(times.byWeekday[1], closeTo((0.25 + 1) / 2, 1e-9));
+      expect(times.byWeekday[2], isNull);
+      expect(times.hasData, isTrue);
+      expect(BusyTimes.busiest(times.byHour), 14);
+      expect(BusyTimes.quietest(times.byHour), 8);
+    });
+
+    test('have nothing to show without readings', () {
+      final times = BusyTimes.from(const [], spots: 100);
+      expect(times.hasData, isFalse);
+      expect(BusyTimes.busiest(times.byHour), isNull);
+      expect(BusyTimes.from([at(DateTime(2024, 11, 25, 8), 5)], spots: 0).hasData, isFalse);
+    });
+
+    test('are read from a list, or an object holding one, skipping bad entries', () {
+      final entry = {
+        'MessageDate': '2024-11-25T08:00:00',
+        'occupancy': {'total': '12'},
+      };
+      for (final body in [
+        jsonEncode([
+          entry,
+          {
+            'MessageDate': 'x',
+            'occupancy': {'total': '1'},
+          },
+          'junk',
+        ]),
+        jsonEncode({
+          'history': [entry],
+          'facility_id': '1',
+        }),
+      ]) {
+        final readings = CarParkApi.parseHistory(body);
+        expect(readings, hasLength(1));
+        expect(readings.single.occupied, 12);
+        expect(readings.single.time, DateTime(2024, 11, 25, 8));
+      }
+      expect(() => CarParkApi.parseHistory('3'), throwsFormatException);
+    });
+
+    test('history is unavailable if the first day fails, but a later gap is skipped', () async {
+      var calls = 0;
+      final api = CarParkApi(
+        apiKey: 'test',
+        client: MockClient((request) async {
+          calls++;
+          return calls == 3
+              ? http.Response('no', 500)
+              : http.Response(
+                  jsonEncode([
+                    {
+                      'MessageDate': '2024-11-25T08:00:00',
+                      'occupancy': {'total': '5'},
+                    },
+                  ]),
+                  200,
+                );
+        }),
+      );
+      expect(await api.fetchRecentHistory('1'), hasLength(6));
+
+      final broken = CarParkApi(
+        apiKey: 'test',
+        client: MockClient((request) async {
+          calls++;
+          return http.Response('no', 404);
+        }),
+      );
+      calls = 0;
+      await expectLater(broken.fetchRecentHistory('1'), throwsA(isA<CarParkApiException>()));
+      expect(calls, 1);
+    });
   });
 }

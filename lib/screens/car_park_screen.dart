@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../brand.dart';
+import '../format.dart';
 import '../models/car_park.dart';
 import '../services/car_park_api.dart';
 import '../services/car_park_feed.dart';
@@ -11,6 +12,7 @@ import '../services/location_service.dart';
 import '../services/route_service.dart';
 import '../widgets/car_park_card.dart';
 import '../widgets/car_parks_view.dart';
+import 'car_park_detail_screen.dart';
 import '../widgets/park_and_ride_logo.dart';
 import '../widgets/sliding_pages.dart';
 
@@ -22,6 +24,7 @@ class CarParkScreen extends StatefulWidget {
     this.favourites,
     this.locationService,
     this.routeService,
+    this.openLink,
   });
 
   /// Injectable for tests. Not used if there is a [feed].
@@ -36,6 +39,7 @@ class CarParkScreen extends StatefulWidget {
   /// Injectable for tests.
   final LocationService? locationService;
   final RouteService? routeService;
+  final Future<bool> Function(Uri link)? openLink;
 
   @override
   State<CarParkScreen> createState() => _CarParkScreenState();
@@ -368,7 +372,18 @@ class _CarParkScreenState extends State<CarParkScreen> {
                     for (final carPark in visible)
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: CarParkCard(carPark: carPark, favourites: widget.favourites),
+                        child: CarParkCard(
+                          carPark: carPark,
+                          favourites: widget.favourites,
+                          onTap: () => showCarParkDetails(
+                            context,
+                            api: _feed.api,
+                            carPark: carPark,
+                            locationService: _location,
+                            origin: _origin,
+                            openLink: widget.openLink,
+                          ),
+                        ),
                       ),
                     if (compact) disclaimer,
                   ],
@@ -603,9 +618,6 @@ class _TravelInfo extends StatelessWidget {
   /// If given, offers to try the location again.
   final VoidCallback? onRetry;
 
-  static String _distance(double meters) =>
-      meters < 1000 ? '${meters.round()} m' : '${(meters / 1000).toStringAsFixed(1)} km';
-
   // static String _duration(double seconds) {
   //   final minutes = (seconds / 60).ceil();
   //   if (minutes < 60) return '$minutes min';
@@ -659,9 +671,9 @@ class _TravelInfo extends StatelessWidget {
               const Icon(Icons.place, size: 20),
               const SizedBox(width: 8),
               Expanded(
-                child: Text('${_distance(t.meters)} (straight-line)', style: style),
+                child: Text('${formatDistance(t.meters)} (straight-line)', style: style),
               ),
-              // Text('${_distance(t.meters)}  ·  ~${_duration(t.seconds)}', style: style),
+              // Text('${formatDistance(t.meters)}  ·  ~${_duration(t.seconds)}', style: style),
             ]),
             if (note case final note?) Text(note, style: style),
             // if (!t.isRoute)

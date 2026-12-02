@@ -13,6 +13,7 @@ class CarParkCard extends StatelessWidget {
     required this.carPark,
     this.favourites,
     this.inReorderableList = false,
+    this.onTap,
   });
 
   final CarPark carPark;
@@ -24,8 +25,11 @@ class CarParkCard extends StatelessWidget {
   /// screen readers offer the item's move actions with it.
   final bool inReorderableList;
 
-  /// "Updated 6:06 PM", with the date too if the reading is not from today.
-  static String? _updated(BuildContext context, String? messageDate) {
+  /// Called when the card is tapped, to show the car park's details.
+  final VoidCallback? onTap;
+
+  /// "6:06 PM", with the date too if the reading is not from today.
+  static String? updatedAt(BuildContext context, String? messageDate) {
     final date = DateTime.tryParse(messageDate ?? '');
     if (date == null) return null;
     final localizations = MaterialLocalizations.of(context);
@@ -34,13 +38,13 @@ class CarParkCard extends StatelessWidget {
       alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
     );
     return DateUtils.isSameDay(date, DateTime.now())
-        ? 'Updated $time'
-        : 'Updated ${localizations.formatShortMonthDay(date)}, $time';
+        ? time
+        : '${localizations.formatShortMonthDay(date)}, $time';
   }
 
   /// The count and bar, then the chip's text and background. Each pair is read
   /// against the card in its theme.
-  static (Color, Color, Color) _colours(SpaceLevel level, {required bool dark}) {
+  static (Color, Color, Color) coloursFor(SpaceLevel level, {required bool dark}) {
     if (dark) {
       return switch (level) {
         SpaceLevel.plenty => (
@@ -96,7 +100,7 @@ class CarParkCard extends StatelessWidget {
     // One colour band for the count, bar and chip. The accent is used for the
     // count and bar; the chip's text and background are paired for contrast.
     final dark = Theme.brightnessOf(context) == Brightness.dark;
-    final (accent, foreground, background) = _colours(c.spaceLevel, dark: dark);
+    final (accent, foreground, background) = coloursFor(c.spaceLevel, dark: dark);
     // The red band tells a full car park apart from an almost full one.
     final (label, icon) = switch (c.spaceLevel) {
       SpaceLevel.plenty => ('Available', Icons.check_circle),
@@ -107,7 +111,8 @@ class CarParkCard extends StatelessWidget {
     };
     // Names such as "Hills Showground" do not say which suburb they are in.
     final suburb = c.name.contains(c.suburb) ? null : c.suburb;
-    final updated = _updated(context, c.messageDate);
+    final updatedTime = updatedAt(context, c.messageDate);
+    final updated = updatedTime == null ? null : 'Updated $updatedTime';
     final available = c.available;
     // With large text there is no room for the count beside the name.
     final stacked = MediaQuery.textScalerOf(context).scale(10) > 13;
@@ -204,17 +209,21 @@ class CarParkCard extends StatelessWidget {
       child: Card(
         margin: const EdgeInsets.only(bottom: 8),
         semanticContainer: false,
-        child: Stack(
-          fit: StackFit.passthrough,
-          children: [
-            summary,
-            if (favourites case final favourites?)
-              Positioned(
-                top: 0,
-                right: 0,
-                child: _FavouriteButton(favourites: favourites, carPark: c),
-              ),
-          ],
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Stack(
+            fit: StackFit.passthrough,
+            children: [
+              summary,
+              if (favourites case final favourites?)
+                Positioned(
+                  top: 0,
+                  right: 0,
+                  child: _FavouriteButton(favourites: favourites, carPark: c),
+                ),
+            ],
+          ),
         ),
       ),
     );

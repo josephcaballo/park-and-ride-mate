@@ -4,19 +4,31 @@ import '../brand.dart';
 import '../models/car_park.dart';
 import '../services/car_park_feed.dart';
 import '../services/favourites.dart';
+import '../services/location_service.dart';
 import '../widgets/car_park_card.dart';
 import '../widgets/car_parks_view.dart';
 import '../widgets/favourites_warning.dart';
 import '../widgets/message_view.dart';
 import '../widgets/sliding_pages.dart';
+import 'car_park_detail_screen.dart';
 
 /// The favourite car parks, however far away, in the user's order. Touching and
 /// holding a card moves it.
 class FavouritesScreen extends StatefulWidget {
-  const FavouritesScreen({super.key, required this.feed, required this.favourites});
+  const FavouritesScreen({
+    super.key,
+    required this.feed,
+    required this.favourites,
+    this.locationService,
+    this.openLink,
+  });
 
   final CarParkFeed feed;
   final Favourites favourites;
+
+  /// Injectable for tests.
+  final LocationService? locationService;
+  final Future<bool> Function(Uri link)? openLink;
 
   @override
   State<FavouritesScreen> createState() => _FavouritesScreenState();
@@ -124,6 +136,13 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
                         carPark: shown[index],
                         favourites: favourites,
                         inReorderableList: true,
+                        onTap: () => showCarParkDetails(
+                          context,
+                          api: feed.api,
+                          carPark: shown[index],
+                          locationService: widget.locationService,
+                          openLink: widget.openLink,
+                        ),
                       ),
                     ),
                   ),

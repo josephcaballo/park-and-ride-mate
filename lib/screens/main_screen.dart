@@ -101,8 +101,14 @@ class _MainScreenState extends State<MainScreen> {
         feed: _feed,
         favourites: _favourites,
         locationService: widget.locationService,
+        openLink: widget.openLink,
       ),
-      FavouritesScreen(feed: _feed, favourites: _favourites),
+      FavouritesScreen(
+        feed: _feed,
+        favourites: _favourites,
+        locationService: widget.locationService,
+        openLink: widget.openLink,
+      ),
       SettingsScreen(themeSetting: widget.themeSetting, openLink: widget.openLink),
     ];
     final screenScroll = PrimaryScrollController.of(context);

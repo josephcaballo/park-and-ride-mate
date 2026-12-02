@@ -29,6 +29,7 @@ State is held in `StatefulWidget`s, with two `ChangeNotifier`s owned by `MainScr
 - `lib/theme.dart` — `buildTheme`, the one deep purple seed in light and dark.
 - `lib/services/theme_setting.dart` — `ThemeSetting`, the light/dark/system choice saved with `SharedPreferencesAsync`. `main` loads it before `runApp`, so Flutter's first frame has the right theme. The native launch screen (Android `styles.xml`, iOS LaunchScreen) follows the phone, which cannot be helped.
 - `lib/screens/main_screen.dart` — the navigation bar and the pages in `SlidingPages`, so each keeps its state.
+- `lib/screens/car_park_detail_screen.dart` — a car park in detail (opened by tapping a card with `showCarParkDetails`): `flutter_map` with OpenStreetMap tiles (no interaction, plus "Open in Maps"), spaces, last update, distance, and `BusyBars` graphs of `BusyTimes` (from `lib/models/busy_times.dart`).
 - `lib/screens/settings_screen.dart` — the app description, version (`package_info_plus`) and a `mailto:` feedback link opened with `url_launcher`.
 - `lib/screens/favourites_screen.dart` — the favourite car parks in a `ReorderableListView`.
 - `lib/services/car_park_feed.dart` — `CarParkFeed`, the latest request shared by the pages, and the last data fetched.
@@ -64,6 +65,10 @@ State is held in `StatefulWidget`s, with two `ChangeNotifier`s owned by `MainScr
 - The Settings menu uses the current radio API: `RadioGroup` around `RadioListTile`s, not `groupValue` on each tile.
 - The feedback address is a placeholder (`feedbackEmail` in `settings_screen.dart`). If no email app opens, the address is copied and the user is told. Build the `mailto:` query by hand: `Uri(queryParameters:)` turns spaces into `+`.
 - If favourites cannot be read, a heart retries and only ever adds. A failed save is reported with a retry.
+
+- Card tap opens the details; the heart and a touch-and-hold on Favourites must keep working. The details are a snapshot of the card tapped, not live.
+- Busy times: `CarParkApi.fetchRecentHistory` makes one history request per day for the past 7 days, one at a time. If the first fails, the history is unavailable; later days that fail are skipped. The history request and reply format is unverified (see README); `parseHistory` is deliberately tolerant.
+- The details page asks for the location with `askPermission: false`; only its Retry may prompt.
 
 ## Gotchas
 

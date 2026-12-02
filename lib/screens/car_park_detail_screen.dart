@@ -1,0 +1,511 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:latlong2/latlong.dart' as map;
+import 'package:url_launcher/url_launcher.dart';
+
+import '../brand.dart';
+import '../format.dart';
+import '../models/busy_times.dart';
+import '../models/car_park.dart';
+import '../services/car_park_api.dart';
+import '../services/location_service.dart';
+import '../widgets/busy_bars.dart';
+import '../widgets/car_park_card.dart';
+
+/// Shows [carPark] on a page of its own.
+Future<void> showCarParkDetails(
+  BuildContext context, {
+  required CarParkApi api,
+  required CarPark carPark,
+  LocationService? locationService,
+  LatLng? origin,
+  Future<bool> Function(Uri link)? openLink,
+}) {
+  return Navigator.of(context).push(MaterialPageRoute<void>(
+    builder: (_) => CarParkDetailScreen(
+      api: api,
+      carPark: carPark,
+      locationService: locationService,
+      origin: origin,
+      openLink: openLink,
+    ),
+  ));
+}
+
+/// A car park in detail: where it is, how many spaces it has and how many are
+/// free, when that was reported, how far away it is, and when it is busy.
+class CarParkDetailScreen extends StatefulWidget {
+  const CarParkDetailScreen({
+    super.key,
+    required this.api,
+    required this.carPark,
+    this.locationService,
+    this.origin,
+    this.openLink,
+  });
+
+  final CarParkApi api;
+  final CarPark carPark;
+
+  /// Injectable for tests.
+  final LocationService? locationService;
+
+  /// Where the user is, if already known. Otherwise it is looked up.
+  final LatLng? origin;
+
+  /// Opens a link, and says whether it could. Injectable for tests.
+  final Future<bool> Function(Uri link)? openLink;
+
+  @override
+  State<CarParkDetailScreen> createState() => _CarParkDetailScreenState();
+}
+
+class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
+  late final LocationService _location = widget.locationService ?? LocationService();
+
+  late Future<BusyTimes> _busyTimes;
+
+  LatLng? _origin;
+  String? _locationError;
+  bool _locating = false;
+
+  CarPark get _carPark => widget.carPark;
+
+  @override
+  void initState() {
+    super.initState();
+    _origin = widget.origin;
+    _loadBusyTimes();
+    // A position is already known, but may be old; the one found is used when
+    // it comes, and a failure then does not hide the known one.
+    _locate(askPermission: false);
+  }
+
+  void _loadBusyTimes() {
+    // A failure is shown by the FutureBuilder, which may not be listening yet.
+    _busyTimes = widget.api
+        .fetchRecentHistory(_carPark.facilityId)
+        .then((readings) => BusyTimes.from(readings, spots: _carPark.spots))
+      ..ignore();
+  }
+
+  Future<void> _locate({required bool askPermission}) async {
+    if (_carPark.latitude == null || _carPark.longitude == null) return;
+    setState(() {
+      _locating = true;
+      _locationError = null;
+    });
+    LatLng? found;
+    String? error;
+    try {
+      found = await _location.current(askPermission: askPermission);
+    } on LocationException catch (e) {
+      error = e.message;
+    } catch (_) {
+      error = 'Could not find your location.';
+    }
+    if (!mounted) return;
+    setState(() {
+      _locating = false;
+      _origin = found ?? _origin;
+      _locationError = error;
+    });
+  }
+
+  Future<void> _openInMaps() async {
+    final c = _carPark;
+    final link = Uri.https('www.google.com', '/maps/search/', {
+      'api': '1',
+      'query': '${c.latitude},${c.longitude}',
+    });
+    final messenger = ScaffoldMessenger.of(context);
+    var opened = false;
+    try {
+      opened = await (widget.openLink ?? (link) => launchUrl(link))(link);
+    } catch (_) {
+      // Handled below.
+    }
+    if (opened || !messenger.mounted) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('Could not open the map.')));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final c = _carPark;
+    final suburb = c.name.contains(c.suburb) ? null : c.suburb;
+
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: brandBlue,
+        foregroundColor: Colors.white,
+        title: const Text('Car park details'),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 24),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Semantics(
+                  header: true,
+                  child: Text(
+                    c.name,
+                    style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ),
+                if (suburb != null) Text(suburb, style: text.titleMedium),
+                if (c.address.isNotEmpty) Text(c.address, style: text.bodyMedium),
+              ],
+            ),
+          ),
+          _MapView(carPark: c, onOpen: _openInMaps),
+          _Spaces(carPark: c),
+          ListTile(
+            leading: const Icon(Icons.update),
+            title: const Text('Last updated'),
+            subtitle: Text(CarParkCard.updatedAt(context, c.messageDate) ?? 'Unknown'),
+          ),
+          _DistanceTile(
+            known: c.latitude != null && c.longitude != null,
+            meters: _meters,
+            locating: _locating,
+            error: _locationError,
+            onRetry: () => _locate(askPermission: true),
+          ),
+          const Divider(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Text(
+              'When it is busy',
+              style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+            ),
+          ),
+          FutureBuilder<BusyTimes>(
+            future: _busyTimes,
+            builder: (context, snapshot) => switch (snapshot) {
+              AsyncSnapshot(hasData: true, :final data?) when data.hasData =>
+                _BusyTimesView(times: data),
+              AsyncSnapshot(hasData: true) || AsyncSnapshot(hasError: true) => Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    children: [
+                      const Text(
+                        'Busy times are not available for this car park right now.',
+                        textAlign: TextAlign.center,
+                      ),
+                      TextButton(
+                        onPressed: () => setState(_loadBusyTimes),
+                        child: const Text('Retry'),
+                      ),
+                    ],
+                  ),
+                ),
+              _ => const Padding(
+                  padding: EdgeInsets.all(32),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Straight-line distance from the user, or null if it cannot be known.
+  double? get _meters {
+    final origin = _origin;
+    final lat = _carPark.latitude;
+    final lng = _carPark.longitude;
+    if (origin == null || lat == null || lng == null) return null;
+    return Geolocator.distanceBetween(origin.lat, origin.lng, lat, lng);
+  }
+}
+
+class _MapView extends StatelessWidget {
+  const _MapView({required this.carPark, required this.onOpen});
+
+  final CarPark carPark;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final lat = carPark.latitude;
+    final lng = carPark.longitude;
+    if (lat == null || lng == null) {
+      return const ListTile(
+        leading: Icon(Icons.location_off_outlined),
+        title: Text('Map'),
+        subtitle: Text('The location of this car park is not available.'),
+      );
+    }
+    final point = map.LatLng(lat, lng);
+
+    return Column(
+      children: [
+        SizedBox(
+          height: 200,
+          child: Semantics(
+            label: 'Map showing where ${carPark.name} is',
+            child: ExcludeSemantics(
+              child: Stack(
+                children: [
+                  FlutterMap(
+                    options: MapOptions(
+                      initialCenter: point,
+                      initialZoom: 15,
+                      // The page scrolls; "Open in Maps" is for exploring.
+                      interactionOptions: const InteractionOptions(flags: InteractiveFlag.none),
+                    ),
+                    children: [
+                      TileLayer(
+                        urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                        userAgentPackageName: 'com.example.peak_to_park_n_ride',
+                      ),
+                      MarkerLayer(
+                        markers: [
+                          Marker(
+                            point: point,
+                            width: 40,
+                            height: 40,
+                            alignment: Alignment.topCenter,
+                            child: Icon(
+                              Icons.location_on,
+                              size: 40,
+                              color: Colors.red.shade700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  Positioned(
+                    right: 0,
+                    bottom: 0,
+                    child: ColoredBox(
+                      color: Colors.white70,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                        child: Text(
+                          '© OpenStreetMap contributors',
+                          style: Theme.of(context)
+                              .textTheme
+                              .labelSmall
+                              ?.copyWith(color: Colors.black87),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton.icon(
+            onPressed: onOpen,
+            icon: const Icon(Icons.map_outlined),
+            label: const Text('Open in Maps'),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Spaces extends StatelessWidget {
+  const _Spaces({required this.carPark});
+
+  final CarPark carPark;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final c = carPark;
+    final available = c.available;
+    final dark = Theme.brightnessOf(context) == Brightness.dark;
+    final accent = CarParkCard.coloursFor(c.spaceLevel, dark: dark).$1;
+
+    Widget stat(String value, String label, {Color? colour}) => Expanded(
+          child: Semantics(
+            container: true,
+            label: '$label: $value',
+            child: ExcludeSemantics(
+              child: Column(
+                children: [
+                  Text(
+                    value,
+                    style: text.headlineMedium?.copyWith(
+                      color: colour,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(label, style: text.bodyMedium),
+                ],
+              ),
+            ),
+          ),
+        );
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              stat('${c.spots}', 'Total spaces'),
+              stat(available == null ? 'Unknown' : '$available', 'Available now',
+                  colour: accent),
+            ],
+          ),
+          const SizedBox(height: 12),
+          ExcludeSemantics(
+            child: LinearProgressIndicator(
+              value: available == null ? 0 : 1 - available / c.spots,
+              minHeight: 8,
+              borderRadius: BorderRadius.circular(4),
+              color: accent,
+              backgroundColor: dark
+                  ? Theme.of(context).colorScheme.surfaceContainerHighest
+                  : Colors.grey.shade300,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text('* Estimated availability; may differ from actual parking.',
+              style: text.bodySmall),
+        ],
+      ),
+    );
+  }
+}
+
+class _DistanceTile extends StatelessWidget {
+  const _DistanceTile({
+    required this.known,
+    required this.meters,
+    required this.locating,
+    required this.error,
+    required this.onRetry,
+  });
+
+  /// Whether the car park has a location to measure to.
+  final bool known;
+  final double? meters;
+  final bool locating;
+  final String? error;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final meters = this.meters;
+    final subtitle = switch ((meters, locating, error)) {
+      (final m?, _, _) => '${formatDistance(m)} from you (straight-line)',
+      _ when !known => 'Not available, as the car park has no location.',
+      (_, true, _) => 'Measuring distance…',
+      (_, _, final e?) => e,
+      _ => 'Not available.',
+    };
+    final canRetry = known && meters == null && !locating;
+
+    return ListTile(
+      leading: const Icon(Icons.near_me_outlined),
+      title: const Text('Distance'),
+      subtitle: Text(subtitle),
+      trailing: canRetry ? TextButton(onPressed: onRetry, child: const Text('Retry')) : null,
+    );
+  }
+}
+
+class _BusyTimesView extends StatelessWidget {
+  const _BusyTimesView({required this.times});
+
+  final BusyTimes times;
+
+  static const _weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+  static String _percent(double v) => '${(v * 100).round()}%';
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final localizations = MaterialLocalizations.of(context);
+    final use24 = MediaQuery.alwaysUse24HourFormatOf(context);
+
+    String hour(int h) => localizations.formatTimeOfDay(
+          TimeOfDay(hour: h, minute: 0),
+          alwaysUse24HourFormat: use24,
+        );
+
+    String describe(String what, List<double?> values, String Function(int) name) {
+      final most = BusyTimes.busiest(values);
+      final least = BusyTimes.quietest(values);
+      if (most == null || least == null) return what;
+      return '$what. Busiest ${name(most)}, about ${_percent(values[most]!)} full. '
+          'Quietest ${name(least)}, about ${_percent(values[least]!)} full.';
+    }
+
+    final hourLabels = [
+      for (var h = 0; h < 24; h++)
+        h % 6 != 0
+            ? null
+            : use24
+                ? '${h.toString().padLeft(2, '0')}:00'
+                : switch (h) { 0 => '12am', 12 => '12pm', _ => '${h % 12}${h < 12 ? 'am' : 'pm'}' },
+    ];
+    final today = DateTime.now().weekday - DateTime.monday;
+
+    Widget section(String title, Widget chart) => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: text.titleSmall),
+              const SizedBox(height: 8),
+              chart,
+            ],
+          ),
+        );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        section(
+          'By time of day',
+          BusyBars(
+            values: times.byHour,
+            labels: hourLabels,
+            description: describe('Busy by time of day', times.byHour, (h) => 'around ${hour(h)}'),
+          ),
+        ),
+        section(
+          'By day of the week',
+          BusyBars(
+            values: times.byWeekday,
+            labels: [for (final d in _weekdays) d.substring(0, 3)],
+            highlight: today,
+            description: describe(
+              'Busy by day of the week',
+              times.byWeekday,
+              (d) => 'on ${_weekdays[d]}s',
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: Text(
+            'How full the car park was, on average, over the past 7 days. '
+            'Taller bars are fuller: green has plenty of space, orange is filling '
+            'up and red is nearly full.',
+            style: text.bodySmall,
+          ),
+        ),
+      ],
+    );
+  }
+}
