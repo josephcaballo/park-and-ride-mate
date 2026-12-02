@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
@@ -15,6 +16,7 @@ import 'package:shared_preferences_platform_interface/shared_preferences_async_p
 import 'package:peak_to_park_n_ride/models/car_park.dart';
 import 'package:peak_to_park_n_ride/screens/car_park_screen.dart';
 import 'package:peak_to_park_n_ride/screens/main_screen.dart';
+import 'package:peak_to_park_n_ride/screens/settings_screen.dart';
 import 'package:peak_to_park_n_ride/services/car_park_api.dart';
 import 'package:peak_to_park_n_ride/services/location_service.dart';
 import 'package:peak_to_park_n_ride/services/route_service.dart';
@@ -200,6 +202,13 @@ void main() {
   /// Stands in for the device's storage, which starts empty for each test.
   setUp(() {
     SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty();
+    PackageInfo.setMockInitialValues(
+      appName: 'peak_to_park_n_ride',
+      packageName: 'com.example.peak_to_park_n_ride',
+      version: '1.0.0',
+      buildNumber: '1',
+      buildSignature: '',
+    );
   });
 
   test('availability follows TfNSW formula and thresholds', () {
@@ -848,7 +857,7 @@ void main() {
     await _open(tester, 'Settings');
     expect(_selectedPage(tester), 2);
     expect(find.byIcon(Icons.settings), findsOneWidget);
-    expect(find.text('There are no settings yet.'), findsOneWidget);
+    expect(find.text('Peak to Park & Ride'), findsOneWidget);
 
     await _open(tester, 'Home');
     expect(_selectedPage(tester), 0);
@@ -2012,6 +2021,132 @@ void main() {
       expect(find.widgetWithText(AppBar, 'Favourites'), findsNothing);
       expect(tester.getTopLeft(find.byType(AppBar)).dx, 0);
       expect(find.text('AVAILABILITY'), findsOneWidget);
+    });
+  });
+
+  group('settings', () {
+    final facilities = [_facility('1', 'Hornsby', 'Hornsby', '100', '1')];
+
+    Future<List<Uri>> openSettings(WidgetTester tester, {bool canOpen = true}) async {
+      final opened = <Uri>[];
+      final client = MockClient((request) async => http.Response(jsonEncode(facilities), 200));
+      await tester.pumpWidget(MaterialApp(
+        home: MainScreen(
+          api: CarParkApi(client: client, apiKey: 'test'),
+          locationService: _FakeLocation(),
+          openLink: (link) async {
+            opened.add(link);
+            return canOpen;
+          },
+        ),
+      ));
+      await tester.pumpAndSettle();
+      await _open(tester, 'Settings');
+      return opened;
+    }
+
+    testWidgets('describe the app, its version and where feedback goes', (tester) async {
+      await openSettings(tester);
+
+      expect(find.text('Peak to Park & Ride'), findsOneWidget);
+      expect(find.textContaining('how many spaces are free'), findsOneWidget);
+      expect(find.text('1.0.0 (1)'), findsOneWidget);
+      expect(find.textContaining('Transport for NSW'), findsOneWidget);
+      expect(find.text('feedback@peaktoparknride.com'), findsOneWidget);
+    });
+
+    testWidgets('the feedback button opens an email to the feedback address', (tester) async {
+      final opened = await openSettings(tester);
+
+      await tester.tap(find.text('Send feedback'));
+      await tester.pumpAndSettle();
+
+      expect(opened, hasLength(1));
+      final link = opened.single;
+      expect(link.scheme, 'mailto');
+      expect(link.path, 'feedback@peaktoparknride.com');
+      // Spaces are %20, as some email apps show a + as it is.
+      expect(link.toString(), isNot(contains('+')));
+      expect(link.queryParameters['subject'], 'Peak to Park & Ride feedback');
+      expect(link.queryParameters['body'], contains('App version: 1.0.0 (1)'));
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    /// Stands in for the clipboard, returning what was copied to it so far.
+    List<String> mockClipboard(WidgetTester tester) {
+      final copied = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform,
+          (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied.add((call.arguments as Map)['text'] as String);
+        }
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null));
+      return copied;
+    }
+
+    testWidgets('without an email app the address is copied', (tester) async {
+      final copied = mockClipboard(tester);
+      await openSettings(tester, canOpen: false);
+
+      await tester.tap(find.text('Send feedback'));
+      await tester.pumpAndSettle();
+
+      expect(copied, ['feedback@peaktoparknride.com']);
+      expect(
+        find.text('No email app found. The address feedback@peaktoparknride.com was copied.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('an email app that fails is treated as missing', (tester) async {
+      final copied = mockClipboard(tester);
+      await tester.pumpWidget(MaterialApp(
+        home: SettingsScreen(openLink: (link) async => throw StateError('no handler')),
+      ));
+      await tester.tap(find.text('Send feedback'));
+      await tester.pumpAndSettle();
+
+      expect(copied, ['feedback@peaktoparknride.com']);
+      expect(find.textContaining('No email app found.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('an unreadable version does not stop the page', (tester) async {
+      final opened = <Uri>[];
+      final info = Completer<PackageInfo>();
+      await tester.pumpWidget(MaterialApp(
+        home: SettingsScreen(
+          packageInfo: info.future,
+          openLink: (link) async {
+            opened.add(link);
+            return true;
+          },
+        ),
+      ));
+      info.completeError(StateError('no plugin'));
+      await tester.pumpAndSettle();
+      expect(find.text('Unavailable'), findsOneWidget);
+
+      await tester.tap(find.text('Send feedback'));
+      await tester.pumpAndSettle();
+      expect(opened.single.queryParameters['body'], contains('App version: unknown'));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('fit a small screen with large text', (tester) async {
+      tester.view.physicalSize = const Size(320, 480);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+      await openSettings(tester);
+
+      // The page scrolls to the last item.
+      await tester.scrollUntilVisible(find.text('Send feedback'), 200);
+      expect(tester.takeException(), isNull);
     });
   });
 

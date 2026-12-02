@@ -11,6 +11,7 @@ import '../services/location_service.dart';
 import '../services/route_service.dart';
 import '../widgets/car_park_card.dart';
 import '../widgets/car_parks_view.dart';
+import '../widgets/park_and_ride_logo.dart';
 import '../widgets/sliding_pages.dart';
 
 class CarParkScreen extends StatefulWidget {
@@ -229,7 +230,7 @@ class _CarParkScreenState extends State<CarParkScreen> {
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const _ParkAndRideLogo(),
+            const ParkAndRideLogo(),
             const SizedBox(width: 12),
             Flexible(
               child: Column(
@@ -378,34 +379,6 @@ class _CarParkScreenState extends State<CarParkScreen> {
           ],
         );
       },
-    );
-  }
-}
-
-/// White "P" tile with an amber train, drawn from built-in icons.
-class _ParkAndRideLogo extends StatelessWidget {
-  const _ParkAndRideLogo();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 40,
-      height: 40,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: const Stack(
-        alignment: Alignment.center,
-        children: [
-          Icon(Icons.local_parking, color: brandBlue, size: 30),
-          Positioned(
-            right: 2,
-            bottom: 2,
-            child: Icon(Icons.train, color: brandAccent, size: 15),
-          ),
-        ],
-      ),
     );
   }
 }
