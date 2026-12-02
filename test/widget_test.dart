@@ -18,6 +18,7 @@ import 'package:peak_to_park_n_ride/screens/main_screen.dart';
 import 'package:peak_to_park_n_ride/services/car_park_api.dart';
 import 'package:peak_to_park_n_ride/services/location_service.dart';
 import 'package:peak_to_park_n_ride/services/route_service.dart';
+import 'package:peak_to_park_n_ride/widgets/sliding_pages.dart';
 
 /// Defaults to coordinates about 14.5 km from where [_FakeLocation] starts.
 Map<String, dynamic> _facility(
@@ -1855,6 +1856,103 @@ void main() {
       await tap('Add Kiama to favourites');
       expect(find.byType(SnackBar), findsNothing);
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('sliding between pages', () {
+    final facilities = [_facility('1', 'Hornsby', 'Hornsby', '100', '1')];
+
+    /// Where the left edge of the page with [text] in its app bar is.
+    double left(WidgetTester tester, String title) => tester
+        .getTopLeft(find.ancestor(
+          of: find.descendant(of: find.byType(AppBar), matching: find.text(title)),
+          matching: find.byType(AppBar),
+        ))
+        .dx;
+
+    Future<void> startOpening(WidgetTester tester, String page) async {
+      await tester.tap(find.widgetWithText(NavigationDestination, page));
+      await tester.pump();
+      await tester.pump(SlidingPages.duration ~/ 2);
+    }
+
+    testWidgets('both pages move, in the direction of the navigation bar', (tester) async {
+      await _pumpMain(tester, facilities);
+      final width = tester.view.physicalSize.width / tester.view.devicePixelRatio;
+
+      // To a page further along: it comes from the right.
+      await startOpening(tester, 'Favourites');
+      expect(left(tester, 'AVAILABILITY'), inExclusiveRange(-width, 0));
+      expect(left(tester, 'Favourites'), inExclusiveRange(0, width));
+      // The two stay side by side.
+      expect(
+        left(tester, 'Favourites') - left(tester, 'AVAILABILITY'),
+        moreOrLessEquals(width),
+      );
+      await tester.pumpAndSettle();
+      expect(left(tester, 'Favourites'), 0);
+      expect(find.text('AVAILABILITY'), findsNothing);
+
+      // And back from the left.
+      await startOpening(tester, 'Home');
+      expect(left(tester, 'AVAILABILITY'), inExclusiveRange(-width, 0));
+      expect(left(tester, 'Favourites'), inExclusiveRange(0, width));
+      await tester.pumpAndSettle();
+      expect(left(tester, 'AVAILABILITY'), 0);
+      expect(find.widgetWithText(AppBar, 'Favourites'), findsNothing);
+    });
+
+    testWidgets('changing course part way carries on from there', (tester) async {
+      await _pumpMain(tester, facilities);
+      await startOpening(tester, 'Favourites');
+      final before = left(tester, 'AVAILABILITY');
+
+      await tester.tap(find.widgetWithText(NavigationDestination, 'Home'));
+      await tester.pump();
+      expect(left(tester, 'AVAILABILITY'), moreOrLessEquals(before, epsilon: 1));
+      await tester.pumpAndSettle();
+      expect(left(tester, 'AVAILABILITY'), 0);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('going to a page further off slides past the one between', (tester) async {
+      await _pumpMain(tester, facilities);
+      await startOpening(tester, 'Settings');
+      // About halfway through, the page between is about centred.
+      expect(left(tester, 'Favourites'), moreOrLessEquals(0, epsilon: 80));
+      await tester.pumpAndSettle();
+      expect(left(tester, 'Settings'), 0);
+      expect(find.widgetWithText(AppBar, 'Favourites'), findsNothing);
+    });
+
+    testWidgets('the page being left cannot be used', (tester) async {
+      await _pumpMain(tester, facilities);
+      await startOpening(tester, 'Favourites');
+
+      // Home is still partly in view, with its refresh button off to the left.
+      await tester.tap(find.byType(TextField), warnIfMissed: false);
+      await tester.pump();
+      expect(tester.widget<TextField>(find.byType(TextField)).focusNode!.hasFocus, isFalse);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a half-typed search is abandoned even if Home is left briefly',
+        (tester) async {
+      await _pumpMain(tester, facilities);
+      final field = find.byType(TextField);
+      await tester.tap(field);
+      await tester.enterText(field, 'Hor');
+      await tester.pumpAndSettle();
+
+      void show(int page) =>
+          tester.widget<NavigationBar>(find.byType(NavigationBar)).onDestinationSelected!(page);
+      show(1);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      show(0);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(field).controller!.text, isEmpty);
     });
   });
 

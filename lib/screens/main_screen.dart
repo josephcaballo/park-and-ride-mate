@@ -5,6 +5,7 @@ import '../services/car_park_api.dart';
 import '../services/car_park_feed.dart';
 import '../services/favourites.dart';
 import '../services/location_service.dart';
+import '../widgets/sliding_pages.dart';
 import '../widgets/warnings.dart';
 import 'car_park_screen.dart';
 import 'coming_soon_screen.dart';
@@ -107,21 +108,16 @@ class _MainScreenState extends State<MainScreen> {
       },
       child: Scaffold(
         // Keeps every page alive, so a search survives a visit to another page.
-        body: IndexedStack(
+        body: SlidingPages(
           index: _index,
-          sizing: StackFit.expand,
           children: [
             for (final (index, page) in pages.indexed)
-              // Hidden pages do not animate.
-              TickerMode(
-                enabled: index == _index,
-                // Swapping controllers keeps each page's scroll position.
-                child: PrimaryScrollController(
-                  controller: index == _index ? screenScroll : _hiddenScroll,
-                  // Pop-ups such as search suggestions and dragged cards stay
-                  // above the navigation bar, and are hidden with their page.
-                  child: Overlay.wrap(child: page),
-                ),
+              // Swapping controllers keeps each page's scroll position.
+              PrimaryScrollController(
+                controller: index == _index ? screenScroll : _hiddenScroll,
+                // Pop-ups such as search suggestions and dragged cards stay
+                // above the navigation bar, and move and hide with their page.
+                child: Overlay.wrap(child: page),
               ),
           ],
         ),
