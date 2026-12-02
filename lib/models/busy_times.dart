@@ -2,7 +2,7 @@
 class OccupancyReading {
   const OccupancyReading({required this.time, required this.occupied});
 
-  /// Local time at the car park.
+  /// The time at the car park, in New South Wales, as the API gives it.
   final DateTime time;
   final int occupied;
 }

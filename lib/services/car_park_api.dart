@@ -105,6 +105,9 @@ class CarParkApi {
       ).timeout(_historyTimeLimit);
     } on TimeoutException {
       throw CarParkApiException('The history took too long to load.');
+    } on Exception {
+      // No signal, a dropped connection and the like.
+      throw CarParkApiException('The history could not be loaded.');
     }
     if (response.statusCode != 200) {
       throw CarParkApiException('Car Park history returned ${response.statusCode}.');
@@ -119,14 +122,19 @@ class CarParkApi {
   /// The readings for each of the last [days] days before [today], one request
   /// at a time to stay within the API's rate limit. If the first request fails
   /// the history is taken to be unavailable; a later day that fails is skipped.
+  /// Stops with an exception once [isCancelled] says the answer is not wanted.
   Future<List<OccupancyReading>> fetchRecentHistory(
     String facilityId, {
     int days = 7,
     DateTime? today,
+    bool Function()? isCancelled,
   }) async {
     final start = today ?? DateTime.now();
     final readings = <OccupancyReading>[];
     for (var back = 1; back <= days; back++) {
+      if (isCancelled?.call() ?? false) {
+        throw CarParkApiException('The history is no longer needed.');
+      }
       final day = DateTime(start.year, start.month, start.day - back);
       try {
         readings.addAll(await fetchHistory(facilityId, day));
@@ -149,6 +157,8 @@ class CarParkApi {
     final decoded = jsonDecode(body);
     final List<dynamic> entries = switch (decoded) {
       final List<dynamic> list => list,
+      // One reading on its own.
+      final Map<String, dynamic> map when map.containsKey('occupancy') => [map],
       final Map<String, dynamic> map => [
           for (final value in map.values)
             if (value is List<dynamic>) ...value,
@@ -159,9 +169,11 @@ class CarParkApi {
     for (final entry in entries) {
       if (entry is! Map<String, dynamic>) continue;
       final rawTime = entry['MessageDate'] ?? entry['messageDate'] ?? entry['time'];
-      var time = DateTime.tryParse('$rawTime'.trim());
+      // The time at the car park, as given: a zone, if there is one, is dropped.
+      final time = DateTime.tryParse(
+        '$rawTime'.trim().replaceFirst(RegExp(r'(Z|[+-]\d\d:?\d\d)$'), ''),
+      );
       if (time == null) continue;
-      if (time.isUtc) time = time.toLocal();
       final occupancy = entry['occupancy'];
       final total = occupancy is Map<String, dynamic> ? occupancy['total'] : occupancy;
       final occupied = int.tryParse('$total');

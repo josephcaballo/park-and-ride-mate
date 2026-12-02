@@ -4,6 +4,7 @@ import '../brand.dart';
 import '../models/car_park.dart';
 import '../services/car_park_feed.dart';
 import '../services/favourites.dart';
+import '../services/location_lookup.dart';
 import '../services/location_service.dart';
 import '../widgets/car_park_card.dart';
 import '../widgets/car_parks_view.dart';
@@ -20,6 +21,7 @@ class FavouritesScreen extends StatefulWidget {
     required this.feed,
     required this.favourites,
     this.locationService,
+    this.lookup,
     this.openLink,
   });
 
@@ -28,6 +30,9 @@ class FavouritesScreen extends StatefulWidget {
 
   /// Injectable for tests.
   final LocationService? locationService;
+
+  /// The position lookup shared with other pages.
+  final LocationLookup? lookup;
   final Future<bool> Function(Uri link)? openLink;
 
   @override
@@ -35,6 +40,9 @@ class FavouritesScreen extends StatefulWidget {
 }
 
 class _FavouritesScreenState extends State<FavouritesScreen> {
+  late final LocationLookup _lookup =
+      widget.lookup ?? LocationLookup(widget.locationService ?? LocationService());
+
   /// Whether a card is being held, as opposed to dropped and settling.
   bool _holding = false;
 
@@ -138,9 +146,9 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
                         inReorderableList: true,
                         onTap: () => showCarParkDetails(
                           context,
-                          api: feed.api,
+                          feed: feed,
+                          lookup: _lookup,
                           carPark: shown[index],
-                          locationService: widget.locationService,
                           openLink: widget.openLink,
                         ),
                       ),

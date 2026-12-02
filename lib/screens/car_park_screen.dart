@@ -8,6 +8,7 @@ import '../models/car_park.dart';
 import '../services/car_park_api.dart';
 import '../services/car_park_feed.dart';
 import '../services/favourites.dart';
+import '../services/location_lookup.dart';
 import '../services/location_service.dart';
 import '../services/route_service.dart';
 import '../widgets/car_park_card.dart';
@@ -23,6 +24,7 @@ class CarParkScreen extends StatefulWidget {
     this.feed,
     this.favourites,
     this.locationService,
+    this.lookup,
     this.routeService,
     this.openLink,
   });
@@ -38,6 +40,9 @@ class CarParkScreen extends StatefulWidget {
 
   /// Injectable for tests.
   final LocationService? locationService;
+
+  /// The position lookup shared with other pages. Without one, this page has its own.
+  final LocationLookup? lookup;
   final RouteService? routeService;
   final Future<bool> Function(Uri link)? openLink;
 
@@ -51,7 +56,8 @@ class _CarParkScreenState extends State<CarParkScreen> {
   static const _radiusKm = 20;
 
   late final CarParkFeed _feed = widget.feed ?? CarParkFeed(widget.api ?? CarParkApi());
-  late final LocationService _location = widget.locationService ?? LocationService();
+  late final LocationLookup _lookup =
+      widget.lookup ?? LocationLookup(widget.locationService ?? LocationService());
   // late final RouteService _routes = widget.routeService ?? RouteService();
   late Future<List<CarPark>> _future;
 
@@ -130,16 +136,8 @@ class _CarParkScreenState extends State<CarParkScreen> {
       carPark.suburb == search || carPark.name == search;
 
   /// The phone's position, or why it is not available. Never throws.
-  Future<({LatLng? origin, String? error})> _locate(bool askPermission) async {
-    try {
-      final origin = await _location.current(askPermission: askPermission);
-      return (origin: origin, error: null);
-    } on LocationException catch (e) {
-      return (origin: null, error: e.message);
-    } catch (_) {
-      return (origin: null, error: 'Could not find your location.');
-    }
-  }
+  Future<LocationResult> _locate(bool askPermission) =>
+      _lookup.find(askPermission: askPermission);
 
   /// Only a launch, refresh or retry may [askPermission]; automatic updates
   /// must not interrupt the user with a prompt.
@@ -377,9 +375,9 @@ class _CarParkScreenState extends State<CarParkScreen> {
                           favourites: widget.favourites,
                           onTap: () => showCarParkDetails(
                             context,
-                            api: _feed.api,
+                            feed: _feed,
+                            lookup: _lookup,
                             carPark: carPark,
-                            locationService: _location,
                             origin: _origin,
                             openLink: widget.openLink,
                           ),

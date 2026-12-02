@@ -67,8 +67,8 @@ State is held in `StatefulWidget`s, with two `ChangeNotifier`s owned by `MainScr
 - If favourites cannot be read, a heart retries and only ever adds. A failed save is reported with a retry.
 
 - Card tap opens the details; the heart and a touch-and-hold on Favourites must keep working. The details are a snapshot of the card tapped, not live.
-- Busy times: `CarParkApi.fetchRecentHistory` makes one history request per day for the past 7 days, one at a time. If the first fails, the history is unavailable; later days that fail are skipped. The history request and reply format is unverified (see README); `parseHistory` is deliberately tolerant.
-- The details page asks for the location with `askPermission: false`; only its Retry may prompt.
+- Busy times: `CarParkFeed.busyTimes` keeps each car park's result for 30 minutes (failures are not kept). `CarParkApi.fetchRecentHistory` makes one history request per day for the past 7 days, one at a time, and stops when the page is left (`isCancelled`). If the first fails, the history is unavailable; later days that fail, including network errors, are skipped. Times are taken as the car park's own clock; any zone in them is dropped. The history request and reply format is unverified (see README); `parseHistory` is deliberately tolerant.
+- All pages look up the position through one `LocationLookup` (`lib/services/location_lookup.dart`), which shares the answer to a request already running. The details page asks with `askPermission: false`; only its Retry may prompt. The map is wrapped in `IgnorePointer` so that the page scrolls over it.
 
 ## Gotchas
 

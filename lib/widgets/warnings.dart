@@ -1,7 +1,14 @@
 import 'package:flutter/material.dart';
 
 /// What a warning is about, so that it can be withdrawn once that succeeds.
-enum WarningTopic { refresh, readingFavourites, savingFavourites, feedback, savingTheme }
+enum WarningTopic {
+  refresh,
+  readingFavourites,
+  savingFavourites,
+  feedback,
+  savingTheme,
+  openingMap,
+}
 
 /// The warning on screen for each messenger.
 final _shown = Expando<

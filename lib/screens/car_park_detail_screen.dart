@@ -8,29 +8,33 @@ import '../brand.dart';
 import '../format.dart';
 import '../models/busy_times.dart';
 import '../models/car_park.dart';
-import '../services/car_park_api.dart';
+import '../services/car_park_feed.dart';
+import '../services/location_lookup.dart';
 import '../services/location_service.dart';
 import '../widgets/busy_bars.dart';
 import '../widgets/car_park_card.dart';
+import '../widgets/warnings.dart';
 
 /// Shows [carPark] on a page of its own.
 Future<void> showCarParkDetails(
   BuildContext context, {
-  required CarParkApi api,
+  required CarParkFeed feed,
+  required LocationLookup lookup,
   required CarPark carPark,
-  LocationService? locationService,
   LatLng? origin,
   Future<bool> Function(Uri link)? openLink,
 }) {
-  return Navigator.of(context).push(MaterialPageRoute<void>(
-    builder: (_) => CarParkDetailScreen(
-      api: api,
-      carPark: carPark,
-      locationService: locationService,
-      origin: origin,
-      openLink: openLink,
+  return Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => CarParkDetailScreen(
+        feed: feed,
+        lookup: lookup,
+        carPark: carPark,
+        origin: origin,
+        openLink: openLink,
+      ),
     ),
-  ));
+  );
 }
 
 /// A car park in detail: where it is, how many spaces it has and how many are
@@ -38,18 +42,19 @@ Future<void> showCarParkDetails(
 class CarParkDetailScreen extends StatefulWidget {
   const CarParkDetailScreen({
     super.key,
-    required this.api,
+    required this.feed,
+    required this.lookup,
     required this.carPark,
-    this.locationService,
     this.origin,
     this.openLink,
   });
 
-  final CarParkApi api;
-  final CarPark carPark;
+  /// The data shared by the pages, which keeps busy times for a while.
+  final CarParkFeed feed;
 
-  /// Injectable for tests.
-  final LocationService? locationService;
+  /// Shared with the pages, so that only one request for the position is made.
+  final LocationLookup lookup;
+  final CarPark carPark;
 
   /// Where the user is, if already known. Otherwise it is looked up.
   final LatLng? origin;
@@ -62,8 +67,6 @@ class CarParkDetailScreen extends StatefulWidget {
 }
 
 class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
-  late final LocationService _location = widget.locationService ?? LocationService();
-
   late Future<BusyTimes> _busyTimes;
 
   LatLng? _origin;
@@ -84,9 +87,8 @@ class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
 
   void _loadBusyTimes() {
     // A failure is shown by the FutureBuilder, which may not be listening yet.
-    _busyTimes = widget.api
-        .fetchRecentHistory(_carPark.facilityId)
-        .then((readings) => BusyTimes.from(readings, spots: _carPark.spots))
+    // Stopped if the page is left, so as not to spend requests on it.
+    _busyTimes = widget.feed.busyTimes(_carPark, isCancelled: () => !mounted)
       ..ignore();
   }
 
@@ -96,20 +98,12 @@ class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
       _locating = true;
       _locationError = null;
     });
-    LatLng? found;
-    String? error;
-    try {
-      found = await _location.current(askPermission: askPermission);
-    } on LocationException catch (e) {
-      error = e.message;
-    } catch (_) {
-      error = 'Could not find your location.';
-    }
+    final located = await widget.lookup.find(askPermission: askPermission);
     if (!mounted) return;
     setState(() {
       _locating = false;
-      _origin = found ?? _origin;
-      _locationError = error;
+      _origin = located.origin ?? _origin;
+      _locationError = located.error;
     });
   }
 
@@ -127,9 +121,7 @@ class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
       // Handled below.
     }
     if (opened || !messenger.mounted) return;
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(content: Text('Could not open the map.')));
+    showWarning(messenger, WarningTopic.openingMap, 'Could not open the map.');
   }
 
   @override
@@ -156,11 +148,14 @@ class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
                   header: true,
                   child: Text(
                     c.name,
-                    style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+                    style: text.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
                 if (suburb != null) Text(suburb, style: text.titleMedium),
-                if (c.address.isNotEmpty) Text(c.address, style: text.bodyMedium),
+                if (c.address.isNotEmpty)
+                  Text(c.address, style: text.bodyMedium),
               ],
             ),
           ),
@@ -169,7 +164,9 @@ class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
           ListTile(
             leading: const Icon(Icons.update),
             title: const Text('Last updated'),
-            subtitle: Text(CarParkCard.updatedAt(context, c.messageDate) ?? 'Unknown'),
+            subtitle: Text(
+              CarParkCard.updatedAt(context, c.messageDate) ?? 'Unknown',
+            ),
           ),
           _DistanceTile(
             known: c.latitude != null && c.longitude != null,
@@ -189,27 +186,34 @@ class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
           FutureBuilder<BusyTimes>(
             future: _busyTimes,
             builder: (context, snapshot) => switch (snapshot) {
-              AsyncSnapshot(hasData: true, :final data?) when data.hasData =>
-                _BusyTimesView(times: data),
-              AsyncSnapshot(hasData: true) || AsyncSnapshot(hasError: true) => Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    children: [
-                      const Text(
-                        'Busy times are not available for this car park right now.',
-                        textAlign: TextAlign.center,
-                      ),
-                      TextButton(
-                        onPressed: () => setState(_loadBusyTimes),
-                        child: const Text('Retry'),
-                      ),
-                    ],
-                  ),
-                ),
-              _ => const Padding(
+              // First, as a retry keeps the earlier error until it has an answer.
+              AsyncSnapshot(connectionState: ConnectionState.waiting) =>
+                const Padding(
                   padding: EdgeInsets.all(32),
                   child: Center(child: CircularProgressIndicator()),
                 ),
+              AsyncSnapshot(hasData: true, :final data?) when data.hasData =>
+                _BusyTimesView(times: data),
+              AsyncSnapshot(hasData: true) ||
+              AsyncSnapshot(hasError: true) => Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  children: [
+                    const Text(
+                      'Busy times are not available for this car park right now.',
+                      textAlign: TextAlign.center,
+                    ),
+                    TextButton(
+                      onPressed: () => setState(_loadBusyTimes),
+                      child: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              ),
+              _ => const Padding(
+                padding: EdgeInsets.all(32),
+                child: Center(child: CircularProgressIndicator()),
+              ),
             },
           ),
         ],
@@ -255,34 +259,41 @@ class _MapView extends StatelessWidget {
             child: ExcludeSemantics(
               child: Stack(
                 children: [
-                  FlutterMap(
-                    options: MapOptions(
-                      initialCenter: point,
-                      initialZoom: 15,
-                      // The page scrolls; "Open in Maps" is for exploring.
-                      interactionOptions: const InteractionOptions(flags: InteractiveFlag.none),
-                    ),
-                    children: [
-                      TileLayer(
-                        urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                        userAgentPackageName: 'com.example.peak_to_park_n_ride',
+                  // Taps and drags go to the page, which scrolls.
+                  IgnorePointer(
+                    child: FlutterMap(
+                      options: MapOptions(
+                        initialCenter: point,
+                        initialZoom: 15,
+                        // The page scrolls; "Open in Maps" is for exploring.
+                        interactionOptions: const InteractionOptions(
+                          flags: InteractiveFlag.none,
+                        ),
                       ),
-                      MarkerLayer(
-                        markers: [
-                          Marker(
-                            point: point,
-                            width: 40,
-                            height: 40,
-                            alignment: Alignment.topCenter,
-                            child: Icon(
-                              Icons.location_on,
-                              size: 40,
-                              color: Colors.red.shade700,
+                      children: [
+                        TileLayer(
+                          urlTemplate:
+                              'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                          userAgentPackageName:
+                              'com.example.peak_to_park_n_ride',
+                        ),
+                        MarkerLayer(
+                          markers: [
+                            Marker(
+                              point: point,
+                              width: 40,
+                              height: 40,
+                              alignment: Alignment.topCenter,
+                              child: Icon(
+                                Icons.location_on,
+                                size: 40,
+                                color: Colors.red.shade700,
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                    ],
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                   Positioned(
                     right: 0,
@@ -290,12 +301,13 @@ class _MapView extends StatelessWidget {
                     child: ColoredBox(
                       color: Colors.white70,
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 1,
+                        ),
                         child: Text(
                           '© OpenStreetMap contributors',
-                          style: Theme.of(context)
-                              .textTheme
-                              .labelSmall
+                          style: Theme.of(context).textTheme.labelSmall
                               ?.copyWith(color: Colors.black87),
                         ),
                       ),
@@ -333,25 +345,25 @@ class _Spaces extends StatelessWidget {
     final accent = CarParkCard.coloursFor(c.spaceLevel, dark: dark).$1;
 
     Widget stat(String value, String label, {Color? colour}) => Expanded(
-          child: Semantics(
-            container: true,
-            label: '$label: $value',
-            child: ExcludeSemantics(
-              child: Column(
-                children: [
-                  Text(
-                    value,
-                    style: text.headlineMedium?.copyWith(
-                      color: colour,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  Text(label, style: text.bodyMedium),
-                ],
+      child: Semantics(
+        container: true,
+        label: '$label: $value',
+        child: ExcludeSemantics(
+          child: Column(
+            children: [
+              Text(
+                value,
+                style: text.headlineMedium?.copyWith(
+                  color: colour,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
-            ),
+              Text(label, style: text.bodyMedium),
+            ],
           ),
-        );
+        ),
+      ),
+    );
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
@@ -360,8 +372,11 @@ class _Spaces extends StatelessWidget {
           Row(
             children: [
               stat('${c.spots}', 'Total spaces'),
-              stat(available == null ? 'Unknown' : '$available', 'Available now',
-                  colour: accent),
+              stat(
+                available == null ? 'Unknown' : '$available',
+                'Available now',
+                colour: accent,
+              ),
             ],
           ),
           const SizedBox(height: 12),
@@ -377,8 +392,10 @@ class _Spaces extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 4),
-          Text('* Estimated availability; may differ from actual parking.',
-              style: text.bodySmall),
+          Text(
+            '* Estimated availability; may differ from actual parking.',
+            style: text.bodySmall,
+          ),
         ],
       ),
     );
@@ -417,7 +434,9 @@ class _DistanceTile extends StatelessWidget {
       leading: const Icon(Icons.near_me_outlined),
       title: const Text('Distance'),
       subtitle: Text(subtitle),
-      trailing: canRetry ? TextButton(onPressed: onRetry, child: const Text('Retry')) : null,
+      trailing: canRetry
+          ? TextButton(onPressed: onRetry, child: const Text('Retry'))
+          : null,
     );
   }
 }
@@ -427,7 +446,15 @@ class _BusyTimesView extends StatelessWidget {
 
   final BusyTimes times;
 
-  static const _weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  static const _weekdays = [
+    'Monday',
+    'Tuesday',
+    'Wednesday',
+    'Thursday',
+    'Friday',
+    'Saturday',
+    'Sunday',
+  ];
 
   static String _percent(double v) => '${(v * 100).round()}%';
 
@@ -438,11 +465,15 @@ class _BusyTimesView extends StatelessWidget {
     final use24 = MediaQuery.alwaysUse24HourFormatOf(context);
 
     String hour(int h) => localizations.formatTimeOfDay(
-          TimeOfDay(hour: h, minute: 0),
-          alwaysUse24HourFormat: use24,
-        );
+      TimeOfDay(hour: h, minute: 0),
+      alwaysUse24HourFormat: use24,
+    );
 
-    String describe(String what, List<double?> values, String Function(int) name) {
+    String describe(
+      String what,
+      List<double?> values,
+      String Function(int) name,
+    ) {
       final most = BusyTimes.busiest(values);
       final least = BusyTimes.quietest(values);
       if (most == null || least == null) return what;
@@ -455,22 +486,26 @@ class _BusyTimesView extends StatelessWidget {
         h % 6 != 0
             ? null
             : use24
-                ? '${h.toString().padLeft(2, '0')}:00'
-                : switch (h) { 0 => '12am', 12 => '12pm', _ => '${h % 12}${h < 12 ? 'am' : 'pm'}' },
+            ? '${h.toString().padLeft(2, '0')}:00'
+            : switch (h) {
+                0 => '12am',
+                12 => '12pm',
+                _ => '${h % 12}${h < 12 ? 'am' : 'pm'}',
+              },
     ];
     final today = DateTime.now().weekday - DateTime.monday;
 
     Widget section(String title, Widget chart) => Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: text.titleSmall),
-              const SizedBox(height: 8),
-              chart,
-            ],
-          ),
-        );
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: text.titleSmall),
+          const SizedBox(height: 8),
+          chart,
+        ],
+      ),
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -480,7 +515,11 @@ class _BusyTimesView extends StatelessWidget {
           BusyBars(
             values: times.byHour,
             labels: hourLabels,
-            description: describe('Busy by time of day', times.byHour, (h) => 'around ${hour(h)}'),
+            description: describe(
+              'Busy by time of day',
+              times.byHour,
+              (h) => 'around ${hour(h)}',
+            ),
           ),
         ),
         section(

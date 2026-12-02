@@ -40,7 +40,7 @@ class BusyBars extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final dark = theme.brightness == Brightness.dark;
+    final dark = Theme.brightnessOf(context) == Brightness.dark;
     final track = theme.colorScheme.surfaceContainerHighest;
 
     return Semantics(

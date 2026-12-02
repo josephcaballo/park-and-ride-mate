@@ -197,6 +197,7 @@ class CarParkCard extends StatelessWidget {
     // The button is announced apart from the card's sentence.
     return Semantics(
       container: !inReorderableList,
+      onTapHint: onTap == null ? null : 'Show details',
       label: [
         c.name,
         ?suburb,

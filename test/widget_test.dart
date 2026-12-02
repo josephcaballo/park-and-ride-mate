@@ -22,10 +22,12 @@ import 'package:peak_to_park_n_ride/screens/car_park_screen.dart';
 import 'package:peak_to_park_n_ride/screens/main_screen.dart';
 import 'package:peak_to_park_n_ride/screens/settings_screen.dart';
 import 'package:peak_to_park_n_ride/services/car_park_api.dart';
+import 'package:peak_to_park_n_ride/services/location_lookup.dart';
 import 'package:peak_to_park_n_ride/services/location_service.dart';
 import 'package:peak_to_park_n_ride/services/route_service.dart';
 import 'package:peak_to_park_n_ride/services/theme_setting.dart';
 import 'package:peak_to_park_n_ride/widgets/busy_bars.dart';
+import 'package:peak_to_park_n_ride/widgets/car_park_card.dart';
 import 'package:peak_to_park_n_ride/widgets/sliding_pages.dart';
 
 /// Defaults to coordinates about 14.5 km from where [_FakeLocation] starts.
@@ -2736,6 +2738,114 @@ void main() {
       expect(find.textContaining('not available'), findsWidgets);
     });
 
+    testWidgets('retrying busy times shows that it is loading', (tester) async {
+      var fail = true;
+      final gate = Completer<void>();
+      final client = MockClient((request) async {
+        if (request.url.path.contains('history')) {
+          if (fail) return http.Response('no', 500);
+          await gate.future;
+          return http.Response(history(request.url.queryParameters['eventdate']!), 200);
+        }
+        return http.Response(jsonEncode(facilities), 200);
+      });
+      tester.view.physicalSize = const Size(800, 2600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+        home: MainScreen(
+          themeSetting: ThemeSetting(),
+          api: CarParkApi(client: client, apiKey: 'test'),
+          locationService: _FakeLocation(),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      await openHills(tester);
+      expect(find.textContaining('Busy times are not available'), findsOneWidget);
+
+      fail = false;
+      await tester.tap(find.widgetWithText(TextButton, 'Retry'));
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.textContaining('Busy times are not available'), findsNothing);
+
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(BusyBars), findsNWidgets(2));
+    });
+
+    testWidgets('busy times are kept, so reopening a car park asks again for nothing',
+        (tester) async {
+      final requests = <String>[];
+      await pump(tester, requests: requests);
+      await openHills(tester);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await openHills(tester);
+      expect(find.byType(BusyBars), findsNWidgets(2));
+      expect(requests.where((r) => r.contains('history')), hasLength(7));
+    });
+
+    testWidgets('leaving the page stops asking for busy times', (tester) async {
+      final requests = <String>[];
+      final gate = Completer<void>();
+      final client = MockClient((request) async {
+        if (request.url.path.contains('history')) {
+          requests.add(request.url.toString());
+          await gate.future;
+          return http.Response(history(request.url.queryParameters['eventdate']!), 200);
+        }
+        return http.Response(jsonEncode(facilities), 200);
+      });
+      tester.view.physicalSize = const Size(800, 2600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+        home: MainScreen(
+          themeSetting: ThemeSetting(),
+          api: CarParkApi(client: client, apiKey: 'test'),
+          locationService: _FakeLocation(),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Hills Showground'));
+      await tester.pump();
+      await tester.pump();
+      expect(requests, hasLength(1));
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(requests, hasLength(1));
+    });
+
+    testWidgets('the map leaves touches to the page', (tester) async {
+      await pump(tester);
+      await openHills(tester);
+      expect(
+        find.ancestor(of: find.byType(FlutterMap), matching: find.byType(IgnorePointer)),
+        findsWidgets,
+      );
+    });
+
+    testWidgets('a map that cannot be opened is reported as a warning', (tester) async {
+      await pump(tester, openLink: (uri) async => false);
+      await openHills(tester);
+      await tester.tap(find.text('Open in Maps'));
+      await tester.pumpAndSettle();
+      expect(find.text('Could not open the map.'), findsOneWidget);
+      expect(find.byType(SnackBar), findsOneWidget);
+    });
+
+    testWidgets('a card says that it opens the details', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pump(tester);
+      final node = tester.getSemantics(find.byType(CarParkCard).first);
+      expect(node.hintOverrides?.onTapHint, 'Show details');
+      handle.dispose();
+    });
+
     testWidgets('details fit a small screen with large text', (tester) async {
       await pump(tester);
       tester.view.physicalSize = const Size(320, 568);
@@ -2804,6 +2914,102 @@ void main() {
         expect(readings.single.time, DateTime(2024, 11, 25, 8));
       }
       expect(() => CarParkApi.parseHistory('3'), throwsFormatException);
+    });
+
+    test('a reading on its own is read', () {
+      final readings = CarParkApi.parseHistory(
+        jsonEncode({
+          'MessageDate': '2024-11-25T08:00:00',
+          'occupancy': {'total': '12'},
+        }),
+      );
+      expect(readings.single.occupied, 12);
+    });
+
+    test('times keep the car park\'s clock, whatever zone they are marked with', () {
+      for (final stamp in ['2024-11-25T08:00:00Z', '2024-11-25T08:00:00+11:00', '2024-11-25 08:00:00']) {
+        final readings = CarParkApi.parseHistory(jsonEncode([
+          {
+            'MessageDate': stamp,
+            'occupancy': {'total': '1'},
+          },
+        ]));
+        expect(readings.single.time, DateTime(2024, 11, 25, 8), reason: stamp);
+      }
+    });
+
+    test('history carries on past a day lost to a network error', () async {
+      var calls = 0;
+      final api = CarParkApi(
+        apiKey: 'test',
+        client: MockClient((request) async {
+          calls++;
+          if (calls == 4) throw http.ClientException('connection lost');
+          return http.Response(
+            jsonEncode([
+              {
+                'MessageDate': '2024-11-25T08:00:00',
+                'occupancy': {'total': '5'},
+              },
+            ]),
+            200,
+          );
+        }),
+      );
+      expect(await api.fetchRecentHistory('1'), hasLength(6));
+    });
+
+    test('a network error on the first day is an API exception', () async {
+      final api = CarParkApi(
+        apiKey: 'test',
+        client: MockClient((request) async => throw http.ClientException('no signal')),
+      );
+      await expectLater(api.fetchRecentHistory('1'), throwsA(isA<CarParkApiException>()));
+    });
+
+    test('history stops once it is cancelled', () async {
+      var calls = 0;
+      var cancelled = false;
+      final api = CarParkApi(
+        apiKey: 'test',
+        client: MockClient((request) async {
+          calls++;
+          cancelled = true;
+          return http.Response(
+            jsonEncode([
+              {
+                'MessageDate': '2024-11-25T08:00:00',
+                'occupancy': {'total': '5'},
+              },
+            ]),
+            200,
+          );
+        }),
+      );
+      await expectLater(
+        api.fetchRecentHistory('1', isCancelled: () => cancelled),
+        throwsA(isA<CarParkApiException>()),
+      );
+      expect(calls, 1);
+    });
+
+    test('requests for the position share one answer while it is running', () async {
+      final location = _SlowLocation();
+      final lookup = LocationLookup(location);
+      final first = lookup.find();
+      final second = lookup.find(askPermission: false);
+      expect(location.requests, 1);
+
+      location._answer.complete((lat: -33.8, lng: 151.0));
+      expect((await first).origin, (lat: -33.8, lng: 151.0));
+      expect((await second).origin, (lat: -33.8, lng: 151.0));
+
+      // A later request is a new one.
+      location._answer = Completer();
+      final third = lookup.find();
+      expect(location.requests, 2);
+      location._answer.completeError(LocationException('Denied.'));
+      expect((await third).error, 'Denied.');
     });
 
     test('history is unavailable if the first day fails, but a later gap is skipped', () async {
