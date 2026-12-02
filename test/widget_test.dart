@@ -1446,7 +1446,7 @@ void main() {
     });
 
     for (final leave in ['Back', 'the navigation bar']) {
-      testWidgets('a card dragged while leaving by $leave stays behind', (tester) async {
+      testWidgets('a card held while leaving by $leave is put back', (tester) async {
         tester.view.physicalSize = const Size(400, 1000);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
@@ -1474,10 +1474,16 @@ void main() {
         expect(_selectedPage(tester), 0);
         expect(find.text('Hornsby'), findsOneWidget);
 
+        // Nothing moved, so nothing is waiting to be saved.
         await _open(tester, 'Favourites');
+        expect(order(tester), ['Hornsby', 'Penrith', 'Kiama']);
+        expect(await saved(), ['1', '2', '3']);
+        expect(tester.takeException(), isNull);
+
+        // The list still works.
+        await holdAndDrag(tester, 'Hornsby', height * 2.5);
         expect(order(tester), ['Penrith', 'Kiama', 'Hornsby']);
         expect(await saved(), ['2', '3', '1']);
-        expect(tester.takeException(), isNull);
       });
     }
 
@@ -1937,6 +1943,38 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('a card already dropped settles and is saved when the page is left',
+        (tester) async {
+      tester.view.physicalSize = const Size(400, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await SharedPreferencesAsync()
+          .setStringList('favourite_car_parks', ['1', '2', '3']);
+      await _pumpMain(tester, [
+        _facility('1', 'Hornsby', 'Hornsby', '100', '1'),
+        _facility('2', 'Penrith', 'Penrith', '100', '2'),
+        _facility('3', 'Kiama', 'Kiama', '42', '6'),
+      ]);
+      await _open(tester, 'Favourites');
+      final height = tester.getSize(find.widgetWithText(Card, 'Hornsby')).height;
+
+      final gesture = await tester.startGesture(tester.getCenter(find.text('Hornsby').last));
+      await tester.pump(kLongPressTimeout + const Duration(milliseconds: 100));
+      for (var i = 0; i < 10; i++) {
+        await gesture.moveBy(Offset(0, height * 0.25));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      // Dropped, and the page left while the card is still settling.
+      await gesture.up();
+      await tester.pump(const Duration(milliseconds: 20));
+      tester.widget<NavigationBar>(find.byType(NavigationBar)).onDestinationSelected!(0);
+      await tester.pumpAndSettle();
+      expect(
+        await SharedPreferencesAsync().getStringList('favourite_car_parks'),
+        ['2', '3', '1'],
+      );
+    });
+
     testWidgets('a half-typed search is abandoned even if Home is left briefly',
         (tester) async {
       await _pumpMain(tester, facilities);
@@ -1953,6 +1991,27 @@ void main() {
       show(0);
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+    });
+  });
+
+  group('with Reduce Motion on', () {
+    testWidgets('pages change at once', (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(reduceMotion: true);
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+      await _pumpMain(tester, [_facility('1', 'Hornsby', 'Hornsby', '100', '1')]);
+
+      await tester.tap(find.widgetWithText(NavigationDestination, 'Favourites'));
+      await tester.pump();
+      // No time has passed, and nothing is part way across.
+      expect(find.text('AVAILABILITY'), findsNothing);
+      expect(tester.getTopLeft(find.widgetWithText(AppBar, 'Favourites')).dx, 0);
+
+      await tester.tap(find.widgetWithText(NavigationDestination, 'Home'));
+      await tester.pump();
+      expect(find.widgetWithText(AppBar, 'Favourites'), findsNothing);
+      expect(tester.getTopLeft(find.byType(AppBar)).dx, 0);
+      expect(find.text('AVAILABILITY'), findsOneWidget);
     });
   });
 
