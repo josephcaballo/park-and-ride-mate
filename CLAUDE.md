@@ -24,7 +24,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 State is held in `StatefulWidget`s, with two `ChangeNotifier`s owned by `MainScreen` for what the pages share. There is no state management or routing package.
 
-- `lib/main.dart` — loads `.env` and starts `MainScreen`.
+- `lib/main.dart` — loads `.env` and the saved theme, then starts `MyApp`, which builds the light and dark `MaterialApp` (rebuilt when the choice changes) around `MainScreen`.
 - `lib/brand.dart` — shared brand colours; `brandBlueOn(context)` for blue icons and text on the page.
 - `lib/theme.dart` — `buildTheme`, the one deep purple seed in light and dark.
 - `lib/services/theme_setting.dart` — `ThemeSetting`, the light/dark/system choice saved with `SharedPreferencesAsync`. `main` loads it before `runApp`, so Flutter's first frame has the right theme. The native launch screen (Android `styles.xml`, iOS LaunchScreen) follows the phone, which cannot be helped.
