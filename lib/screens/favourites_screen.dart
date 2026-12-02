@@ -8,17 +8,29 @@ import '../widgets/car_park_card.dart';
 import '../widgets/car_parks_view.dart';
 import '../widgets/favourites_warning.dart';
 import '../widgets/message_view.dart';
+import '../widgets/sliding_pages.dart';
 
 /// The favourite car parks, however far away, in the user's order. Touching and
 /// holding a card moves it.
-class FavouritesScreen extends StatelessWidget {
+class FavouritesScreen extends StatefulWidget {
   const FavouritesScreen({super.key, required this.feed, required this.favourites});
 
   final CarParkFeed feed;
   final Favourites favourites;
 
   @override
+  State<FavouritesScreen> createState() => _FavouritesScreenState();
+}
+
+class _FavouritesScreenState extends State<FavouritesScreen> {
+  /// Whether a card is being held, as opposed to dropped and settling.
+  bool _holding = false;
+
+  @override
   Widget build(BuildContext context) {
+    final feed = widget.feed;
+    final favourites = widget.favourites;
+
     return Scaffold(
       appBar: AppBar(
         backgroundColor: brandBlue,
@@ -62,6 +74,8 @@ class FavouritesScreen extends StatelessWidget {
   }
 
   Widget _buildList(List<CarPark> carParks) {
+    final feed = widget.feed;
+    final favourites = widget.favourites;
     final byId = {for (final c in carParks) c.facilityId: c};
     // A favourite missing from the data is kept, to show again if it returns.
     final shown = [for (final id in favourites.ids) ?byId[id]];
@@ -98,13 +112,19 @@ class FavouritesScreen extends StatelessWidget {
                     child: Material(type: MaterialType.transparency, child: child),
                   ),
                   itemCount: shown.length,
+                  onReorderStart: (_) => _holding = true,
+                  onReorderEnd: (_) => _holding = false,
                   itemBuilder: (context, index) => ReorderableDelayedDragStartListener(
                     key: ValueKey(shown[index].facilityId),
                     index: index,
-                    child: CarParkCard(
-                      carPark: shown[index],
-                      favourites: favourites,
-                      inReorderableList: true,
+                    child: _DropWhenLeft(
+                      isHeld: () => _holding,
+                      onDropped: () => _holding = false,
+                      child: CarParkCard(
+                        carPark: shown[index],
+                        favourites: favourites,
+                        inReorderableList: true,
+                      ),
                     ),
                   ),
                   onReorderItem: (from, to) {
@@ -126,4 +146,42 @@ class FavouritesScreen extends StatelessWidget {
       },
     );
   }
+}
+
+/// Puts back a card that is being held when the page is left, so that it is not
+/// left floating over the next page and nothing is left unsaved. A card already
+/// dropped is allowed to settle.
+class _DropWhenLeft extends StatefulWidget {
+  const _DropWhenLeft({
+    required this.isHeld,
+    required this.onDropped,
+    required this.child,
+  });
+
+  final bool Function() isHeld;
+  final VoidCallback onDropped;
+  final Widget child;
+
+  @override
+  State<_DropWhenLeft> createState() => _DropWhenLeftState();
+}
+
+class _DropWhenLeftState extends State<_DropWhenLeft> {
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (PageShown.of(context) || !widget.isHeld()) return;
+    // After the build, as this changes the list.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.isHeld()) return;
+      // The copy of the card floating above the list is not in the list.
+      final list = SliverReorderableList.maybeOf(context);
+      if (list == null) return;
+      widget.onDropped();
+      list.cancelReorder();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

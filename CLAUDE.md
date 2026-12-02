@@ -53,7 +53,7 @@ State is held in `StatefulWidget`s, with two `ChangeNotifier`s owned by `MainScr
 - The search box hint is "Search suburb" (requested wording), although car park names are searchable too.
 - Switching pages keeps each page's search and scroll position, but abandons a half-typed search. Hidden pages do not animate or respond to status bar taps or keyboard scrolling.
 - Back returns to Home before it leaves the app.
-- Changing pages slides them in the order of the navigation bar; there is no swipe gesture. A page being left cannot be used.
+- Changing pages slides them in the order of the navigation bar; there is no swipe gesture. A page being left cannot be used, a card held on it is put back, and with Reduce Motion on the pages change at once.
 - Favourites are listed at any distance, in the order the user set, which is kept across restarts. New ones go to the end. Touching and holding a card moves it.
 - A favourite missing from the data stays saved, in its place.
 - Both pages show the same data, and refreshing either updates both. The cards stay on screen while it loads and if it fails (with a warning and retry), so each page keeps its place. The full-page error is only for when there is no data.

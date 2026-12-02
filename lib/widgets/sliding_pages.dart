@@ -29,6 +29,11 @@ class _SlidingPagesState extends State<SlidingPages>
   void didUpdateWidget(SlidingPages oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.index == widget.index) return;
+    // Some people feel unwell when a screen moves, so change pages at once.
+    if (WidgetsBinding.instance.platformDispatcher.accessibilityFeatures.reduceMotion) {
+      _position.value = widget.index.toDouble();
+      return;
+    }
     // Starts from wherever an unfinished slide has got to.
     _position.animateTo(
       widget.index.toDouble(),
