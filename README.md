@@ -24,7 +24,8 @@ South Wales, using live data from the Transport for NSW (TfNSW) Car Park API.
   app.
 - **Dark mode:** on the Settings page, choose Light mode, Dark mode or
   System/Auto mode, which follows the phone's setting. The choice is saved, and
-  applies from the first frame.
+  applies as soon as the app draws. Android's launch screen, a moment before
+  that, follows the phone's setting.
 - **Settings:** about the app, its version and a link to email feedback to
   `feedback@peaktoparknride.com` (a placeholder address). Without an email
   app, the address is copied instead.

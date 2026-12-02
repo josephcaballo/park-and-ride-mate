@@ -61,12 +61,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
         children: [
           RadioGroup<ThemeMode>(
             groupValue: setting.mode,
-            onChanged: (mode) => Navigator.pop(context, mode),
+            // Tapping the mode already chosen gives null, as the tiles toggle.
+            onChanged: (mode) => Navigator.pop(context, mode ?? setting.mode),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 for (final mode in _modes)
-                  RadioListTile<ThemeMode>(value: mode, title: Text(_modeLabel(mode))),
+                  RadioListTile<ThemeMode>(
+                    value: mode,
+                    toggleable: true,
+                    title: Text(_modeLabel(mode)),
+                  ),
               ],
             ),
           ),

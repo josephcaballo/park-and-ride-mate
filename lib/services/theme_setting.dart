@@ -10,6 +10,15 @@ class ThemeSetting extends ChangeNotifier {
 
   ThemeMode _mode = ThemeMode.system;
 
+  /// What is known to be saved. Null until it has been read or written.
+  ThemeMode? _saved;
+
+  /// Whether the user has chosen, so that a slow [load] must not undo it.
+  bool _chosen = false;
+
+  /// The latest save, so that saves finish in the order they were made.
+  Future<bool> _lastSave = Future.value(true);
+
   ThemeMode get mode => _mode;
 
   /// Reads the saved choice, which is the phone's mode if there is none or it
@@ -17,9 +26,11 @@ class ThemeSetting extends ChangeNotifier {
   Future<void> load() async {
     try {
       final saved = await _preferences.getString(_storageKey);
-      _mode = ThemeMode.values.asNameMap()[saved] ?? ThemeMode.system;
+      final mode = ThemeMode.values.asNameMap()[saved] ?? ThemeMode.system;
+      _saved = mode;
+      if (!_chosen) _mode = mode;
     } catch (error, stack) {
-      _mode = ThemeMode.system;
+      if (!_chosen) _mode = ThemeMode.system;
       FlutterError.reportError(FlutterErrorDetails(
         exception: error,
         stack: stack,
@@ -29,13 +40,24 @@ class ThemeSetting extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Switches to [mode] at once. False if the choice could not be saved.
-  Future<bool> select(ThemeMode mode) async {
-    if (mode == _mode) return true;
-    _mode = mode;
-    notifyListeners();
+  /// Switches to [mode] at once. False if the choice could not be saved. A
+  /// choice that failed to save is tried again when it is chosen again.
+  Future<bool> select(ThemeMode mode) {
+    _chosen = true;
+    if (mode != _mode) {
+      _mode = mode;
+      notifyListeners();
+    } else if (_saved == mode) {
+      return Future.value(true);
+    }
+    return _lastSave = _lastSave.then((_) => _save(mode));
+  }
+
+  /// Never throws.
+  Future<bool> _save(ThemeMode mode) async {
     try {
       await _preferences.setString(_storageKey, mode.name);
+      _saved = mode;
       return true;
     } catch (error, stack) {
       FlutterError.reportError(FlutterErrorDetails(

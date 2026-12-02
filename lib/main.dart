@@ -8,7 +8,7 @@ import 'theme.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await dotenv.load(isOptional: true);
-  // Before the first frame, so that the app does not flash the wrong theme.
+  // Before the first frame, so that Flutter does not draw the wrong theme.
   final themeSetting = ThemeSetting();
   await themeSetting.load();
   runApp(MyApp(themeSetting: themeSetting));

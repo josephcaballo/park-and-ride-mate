@@ -186,6 +186,7 @@ Future<void> _pumpMain(
   final client = MockClient((request) async => http.Response(jsonEncode(facilities), 200));
   await tester.pumpWidget(MaterialApp(
     home: MainScreen(
+      themeSetting: ThemeSetting(),
       api: CarParkApi(client: client, apiKey: 'test'),
       locationService: location ?? _FakeLocation(),
     ),
@@ -1061,6 +1062,7 @@ void main() {
       });
       await tester.pumpWidget(MaterialApp(
         home: MainScreen(
+          themeSetting: ThemeSetting(),
           api: CarParkApi(client: client, apiKey: 'test'),
           locationService: _FakeLocation(),
         ),
@@ -1307,6 +1309,7 @@ void main() {
       });
       await tester.pumpWidget(MaterialApp(
         home: MainScreen(
+          themeSetting: ThemeSetting(),
           api: CarParkApi(client: client, apiKey: 'test'),
           locationService: _FakeLocation(),
         ),
@@ -1343,6 +1346,7 @@ void main() {
           : http.Response('', 500));
       await tester.pumpWidget(MaterialApp(
         home: MainScreen(
+          themeSetting: ThemeSetting(),
           api: CarParkApi(client: client, apiKey: 'test'),
           locationService: _FakeLocation(),
         ),
@@ -1436,6 +1440,7 @@ void main() {
       });
       await tester.pumpWidget(MaterialApp(
         home: MainScreen(
+          themeSetting: ThemeSetting(),
           api: CarParkApi(client: client, apiKey: 'test'),
           locationService: _FakeLocation(),
         ),
@@ -1643,6 +1648,7 @@ void main() {
       });
       await tester.pumpWidget(MaterialApp(
         home: MainScreen(
+          themeSetting: ThemeSetting(),
           api: CarParkApi(client: client, apiKey: 'test'),
           locationService: _FakeLocation(),
         ),
@@ -2057,6 +2063,7 @@ void main() {
       final client = MockClient((request) async => http.Response(jsonEncode(facilities), 200));
       await tester.pumpWidget(MaterialApp(
         home: MainScreen(
+          themeSetting: ThemeSetting(),
           api: CarParkApi(client: client, apiKey: 'test'),
           locationService: _FakeLocation(),
           openLink: (link) async {
@@ -2329,6 +2336,43 @@ void main() {
       expect(Theme.brightnessOf(tester.element(find.text('first frame'))), Brightness.dark);
     });
 
+    testWidgets('tapping the mode already chosen closes the menu', (tester) async {
+      await pumpApp(tester);
+      await _open(tester, 'Settings');
+      await tester.tap(find.byIcon(Icons.dark_mode_outlined));
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(
+        of: find.byType(SimpleDialog),
+        matching: find.text('System/Auto mode'),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.byType(SimpleDialog), findsNothing);
+      expect(find.text('System/Auto mode'), findsOneWidget);
+    });
+
+    testWidgets('a choice that failed to save is saved when chosen again', (tester) async {
+      final storage = _FlakyStorage();
+      SharedPreferencesAsyncPlatform.instance = storage;
+      await pumpApp(tester);
+      storage.failWrites = true;
+      await choose(tester, 'Dark mode');
+      expect(tester.takeException(), isA<PlatformException>());
+
+      storage.failWrites = false;
+      await choose(tester, 'Dark mode');
+      expect(await SharedPreferencesAsync().getString('theme_mode'), 'dark');
+    });
+
+    testWidgets('a slow read does not undo a choice made meanwhile', (tester) async {
+      final setting = ThemeSetting();
+      await SharedPreferencesAsync().setString('theme_mode', 'light');
+      final loading = setting.load();
+      await setting.select(ThemeMode.dark);
+      await loading;
+      expect(setting.mode, ThemeMode.dark);
+      expect(await SharedPreferencesAsync().getString('theme_mode'), 'dark');
+    });
+
     testWidgets('a choice that cannot be saved still applies, with a warning', (tester) async {
       final storage = _FlakyStorage();
       SharedPreferencesAsyncPlatform.instance = storage;
@@ -2436,7 +2480,10 @@ void main() {
       await choose(tester, 'Dark mode');
       await _open(tester, 'Home');
       expect(heart(), brandBlueOnDark);
-      expect(contrast(brandBlueOnDark, const Color(0xFF1D1B20)), greaterThanOrEqualTo(4.5));
+      final surface = Theme.of(tester.element(find.byType(Scaffold).first))
+          .colorScheme
+          .surface;
+      expect(contrast(brandBlueOnDark, surface), greaterThanOrEqualTo(4.5));
     });
 
     testWidgets('every page fits in dark mode on a small screen with large text',

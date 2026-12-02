@@ -19,12 +19,11 @@ class MainScreen extends StatefulWidget {
     this.api,
     this.locationService,
     this.openLink,
-    this.themeSetting,
+    required this.themeSetting,
   });
 
-  /// The choice of light, dark or the phone's mode. Without one, it has no
-  /// effect beyond the Settings page.
-  final ThemeSetting? themeSetting;
+  /// The choice of light, dark or the phone's mode, which the app applies.
+  final ThemeSetting themeSetting;
 
   /// Injectable for tests.
   final CarParkApi? api;
@@ -44,7 +43,6 @@ class _MainScreenState extends State<MainScreen> {
 
   late final _feed = CarParkFeed(widget.api ?? CarParkApi());
   final _favourites = Favourites();
-  late final ThemeSetting _themeSetting = widget.themeSetting ?? ThemeSetting();
 
   @override
   void initState() {
@@ -80,7 +78,6 @@ class _MainScreenState extends State<MainScreen> {
     _hiddenScroll.dispose();
     _feed.dispose();
     _favourites.dispose();
-    if (widget.themeSetting == null) _themeSetting.dispose();
     super.dispose();
   }
 
@@ -106,7 +103,7 @@ class _MainScreenState extends State<MainScreen> {
         locationService: widget.locationService,
       ),
       FavouritesScreen(feed: _feed, favourites: _favourites),
-      SettingsScreen(themeSetting: _themeSetting, openLink: widget.openLink),
+      SettingsScreen(themeSetting: widget.themeSetting, openLink: widget.openLink),
     ];
     final screenScroll = PrimaryScrollController.of(context);
 
