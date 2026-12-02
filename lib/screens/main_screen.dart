@@ -5,6 +5,7 @@ import '../services/car_park_api.dart';
 import '../services/car_park_feed.dart';
 import '../services/favourites.dart';
 import '../services/location_service.dart';
+import '../services/theme_setting.dart';
 import '../widgets/sliding_pages.dart';
 import '../widgets/warnings.dart';
 import 'car_park_screen.dart';
@@ -13,7 +14,16 @@ import 'settings_screen.dart';
 
 /// The app's pages, switched with a navigation bar at the bottom.
 class MainScreen extends StatefulWidget {
-  const MainScreen({super.key, this.api, this.locationService, this.openLink});
+  const MainScreen({
+    super.key,
+    this.api,
+    this.locationService,
+    this.openLink,
+    required this.themeSetting,
+  });
+
+  /// The choice of light, dark or the phone's mode, which the app applies.
+  final ThemeSetting themeSetting;
 
   /// Injectable for tests.
   final CarParkApi? api;
@@ -93,7 +103,7 @@ class _MainScreenState extends State<MainScreen> {
         locationService: widget.locationService,
       ),
       FavouritesScreen(feed: _feed, favourites: _favourites),
-      SettingsScreen(openLink: widget.openLink),
+      SettingsScreen(themeSetting: widget.themeSetting, openLink: widget.openLink),
     ];
     final screenScroll = PrimaryScrollController.of(context);
 
