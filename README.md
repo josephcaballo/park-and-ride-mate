@@ -22,6 +22,9 @@ South Wales, using live data from the Transport for NSW (TfNSW) Car Park API.
 - **Navigation bar:** Home, Favourites and Settings, with the pages sliding
   across as you change. On Android, Back returns to Home before leaving the
   app.
+- **Dark mode:** on the Settings page, choose Light mode, Dark mode or
+  System/Auto mode, which follows the phone's setting. The choice is saved, and
+  applies from the first frame.
 - **Settings:** about the app, its version and a link to email feedback to
   `feedback@peaktoparknride.com` (a placeholder address). Without an email
   app, the address is copied instead.
@@ -103,7 +106,7 @@ Android and iOS.
 
 - `lib/main.dart` – entry point
 - `lib/models/` – car park data and availability rules
-- `lib/brand.dart` – shared brand colours
+- `lib/brand.dart`, `lib/theme.dart` – brand colours and the light and dark themes
 - `lib/screens/` – the navigation bar, pages and search box
 - `lib/widgets/` – car park cards and messages
 - `lib/services/` – Car Park API client, shared data, favourites, device

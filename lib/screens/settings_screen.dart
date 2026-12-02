@@ -4,6 +4,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../brand.dart';
+import '../services/theme_setting.dart';
 import '../widgets/park_and_ride_logo.dart';
 import '../widgets/warnings.dart';
 
@@ -12,7 +13,14 @@ const feedbackEmail = 'feedback@peaktoparknride.com';
 
 /// About the app, its version, and a way to send feedback.
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key, this.openLink, this.packageInfo});
+  const SettingsScreen({
+    super.key,
+    required this.themeSetting,
+    this.openLink,
+    this.packageInfo,
+  });
+
+  final ThemeSetting themeSetting;
 
   /// Opens a link, and says whether it could. Injectable for tests.
   final Future<bool> Function(Uri link)? openLink;
@@ -33,6 +41,47 @@ class _SettingsScreenState extends State<SettingsScreen> {
       info.buildNumber.isEmpty ? info.version : '${info.version} (${info.buildNumber})';
 
   static Future<bool> _launch(Uri link) => launchUrl(link);
+
+  /// In the order they are offered.
+  static const _modes = [ThemeMode.light, ThemeMode.dark, ThemeMode.system];
+
+  static String _modeLabel(ThemeMode mode) => switch (mode) {
+        ThemeMode.light => 'Light mode',
+        ThemeMode.dark => 'Dark mode',
+        ThemeMode.system => 'System/Auto mode',
+      };
+
+  Future<void> _chooseMode() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final setting = widget.themeSetting;
+    final chosen = await showDialog<ThemeMode>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Dark mode'),
+        children: [
+          RadioGroup<ThemeMode>(
+            groupValue: setting.mode,
+            onChanged: (mode) => Navigator.pop(context, mode),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final mode in _modes)
+                  RadioListTile<ThemeMode>(value: mode, title: Text(_modeLabel(mode))),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    if (chosen == null) return;
+    final saved = await setting.select(chosen);
+    if (saved || !messenger.mounted) return;
+    showWarning(
+      messenger,
+      WarningTopic.savingTheme,
+      'Could not save your choice. It may be lost when the app closes.',
+    );
+  }
 
   Future<void> _sendFeedback() async {
     final messenger = ScaffoldMessenger.of(context);
@@ -101,6 +150,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
           const Divider(height: 1),
+          ListenableBuilder(
+            listenable: widget.themeSetting,
+            builder: (context, _) => ListTile(
+              leading: const Icon(Icons.dark_mode_outlined),
+              title: const Text('Dark mode'),
+              subtitle: Text(_modeLabel(widget.themeSetting.mode)),
+              onTap: _chooseMode,
+            ),
+          ),
           FutureBuilder<PackageInfo>(
             future: _info,
             builder: (context, snapshot) => ListTile(

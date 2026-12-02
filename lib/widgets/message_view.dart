@@ -21,7 +21,7 @@ class MessageView extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (icon case final icon?) ...[
-              Icon(icon, size: 48, color: brandBlue),
+              Icon(icon, size: 48, color: brandBlueOn(context)),
               const SizedBox(height: 16),
             ],
             Text(message, textAlign: TextAlign.center),

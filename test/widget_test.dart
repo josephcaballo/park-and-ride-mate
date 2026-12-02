@@ -13,6 +13,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
+import 'package:peak_to_park_n_ride/brand.dart';
+import 'package:peak_to_park_n_ride/main.dart';
 import 'package:peak_to_park_n_ride/models/car_park.dart';
 import 'package:peak_to_park_n_ride/screens/car_park_screen.dart';
 import 'package:peak_to_park_n_ride/screens/main_screen.dart';
@@ -20,6 +22,7 @@ import 'package:peak_to_park_n_ride/screens/settings_screen.dart';
 import 'package:peak_to_park_n_ride/services/car_park_api.dart';
 import 'package:peak_to_park_n_ride/services/location_service.dart';
 import 'package:peak_to_park_n_ride/services/route_service.dart';
+import 'package:peak_to_park_n_ride/services/theme_setting.dart';
 import 'package:peak_to_park_n_ride/widgets/sliding_pages.dart';
 
 /// Defaults to coordinates about 14.5 km from where [_FakeLocation] starts.
@@ -122,6 +125,18 @@ final class _FlakyStorage extends InMemorySharedPreferencesAsync {
   ) async {
     if (failWrites) throw PlatformException(code: 'write');
     return super.setStringList(key, value, options);
+  }
+
+  @override
+  Future<String?> getString(String key, SharedPreferencesOptions options) async {
+    if (failReads) throw PlatformException(code: 'read');
+    return super.getString(key, options);
+  }
+
+  @override
+  Future<bool> setString(String key, String value, SharedPreferencesOptions options) async {
+    if (failWrites) throw PlatformException(code: 'write');
+    return super.setString(key, value, options);
   }
 }
 
@@ -2027,7 +2042,17 @@ void main() {
   group('settings', () {
     final facilities = [_facility('1', 'Hornsby', 'Hornsby', '100', '1')];
 
-    Future<List<Uri>> openSettings(WidgetTester tester, {bool canOpen = true}) async {
+    Future<List<Uri>> openSettings(
+      WidgetTester tester, {
+      bool canOpen = true,
+      bool tall = true,
+    }) async {
+      // Tall enough for the whole page, which is built only as far as it is seen.
+      if (tall) {
+        tester.view.physicalSize = const Size(800, 1000);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+      }
       final opened = <Uri>[];
       final client = MockClient((request) async => http.Response(jsonEncode(facilities), 200));
       await tester.pumpWidget(MaterialApp(
@@ -2104,7 +2129,10 @@ void main() {
     testWidgets('an email app that fails is treated as missing', (tester) async {
       final copied = mockClipboard(tester);
       await tester.pumpWidget(MaterialApp(
-        home: SettingsScreen(openLink: (link) async => throw StateError('no handler')),
+        home: SettingsScreen(
+          themeSetting: ThemeSetting(),
+          openLink: (link) async => throw StateError('no handler'),
+        ),
       ));
       await tester.tap(find.text('Send feedback'));
       await tester.pumpAndSettle();
@@ -2119,6 +2147,7 @@ void main() {
       final info = Completer<PackageInfo>();
       await tester.pumpWidget(MaterialApp(
         home: SettingsScreen(
+          themeSetting: ThemeSetting(),
           packageInfo: info.future,
           openLink: (link) async {
             opened.add(link);
@@ -2142,11 +2171,290 @@ void main() {
       tester.platformDispatcher.textScaleFactorTestValue = 2;
       addTearDown(tester.view.reset);
       addTearDown(tester.platformDispatcher.clearAllTestValues);
-      await openSettings(tester);
+      await openSettings(tester, tall: false);
 
       // The page scrolls to the last item.
       await tester.scrollUntilVisible(find.text('Send feedback'), 200);
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('dark mode', () {
+    final facilities = [_facility('1', 'Hornsby', 'Hornsby', '100', '1')];
+
+    Future<ThemeSetting> pumpApp(
+      WidgetTester tester, {
+      ThemeSetting? setting,
+      List<Map<String, dynamic>>? data,
+    }) async {
+      final theme = setting ?? ThemeSetting();
+      final client = MockClient(
+        (request) async => http.Response(jsonEncode(data ?? facilities), 200),
+      );
+      await tester.pumpWidget(MyApp(
+        themeSetting: theme,
+        home: MainScreen(
+          api: CarParkApi(client: client, apiKey: 'test'),
+          locationService: _FakeLocation(),
+          themeSetting: theme,
+        ),
+      ));
+      await tester.pumpAndSettle();
+      return theme;
+    }
+
+    Brightness shown(WidgetTester tester) =>
+        Theme.brightnessOf(tester.element(find.byType(MainScreen)));
+
+    void phoneIs(WidgetTester tester, Brightness brightness) {
+      tester.platformDispatcher.platformBrightnessTestValue = brightness;
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+    }
+
+    Future<void> choose(WidgetTester tester, String option) async {
+      await _open(tester, 'Settings');
+      await tester.tap(find.byIcon(Icons.dark_mode_outlined));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(RadioListTile<ThemeMode>, option));
+      await tester.pumpAndSettle();
+    }
+
+    test('starts with the phone, and keeps what is chosen', () async {
+      final setting = ThemeSetting();
+      await setting.load();
+      expect(setting.mode, ThemeMode.system);
+
+      expect(await setting.select(ThemeMode.dark), isTrue);
+      expect(await SharedPreferencesAsync().getString('theme_mode'), 'dark');
+      final later = ThemeSetting();
+      await later.load();
+      expect(later.mode, ThemeMode.dark);
+
+      await SharedPreferencesAsync().setString('theme_mode', 'purple');
+      await later.load();
+      expect(later.mode, ThemeMode.system);
+    });
+
+    test('falls back to the phone if the choice cannot be read or saved', () async {
+      final storage = _FlakyStorage();
+      SharedPreferencesAsyncPlatform.instance = storage;
+      final setting = ThemeSetting();
+      var reports = 0;
+      final previous = FlutterError.onError;
+      FlutterError.onError = (details) => reports++;
+      addTearDown(() => FlutterError.onError = previous);
+
+      storage.failReads = true;
+      await setting.load();
+      expect(setting.mode, ThemeMode.system);
+
+      storage.failWrites = true;
+      expect(await setting.select(ThemeMode.light), isFalse);
+      // Still in effect until the app closes.
+      expect(setting.mode, ThemeMode.light);
+      expect(reports, 2);
+    });
+
+    testWidgets('the menu offers the three modes and shows the current one', (tester) async {
+      await pumpApp(tester);
+      await _open(tester, 'Settings');
+      expect(
+        find.descendant(
+          of: find.widgetWithText(ListTile, 'Dark mode'),
+          matching: find.text('System/Auto mode'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byIcon(Icons.dark_mode_outlined));
+      await tester.pumpAndSettle();
+      final options = find.byType(RadioListTile<ThemeMode>);
+      expect(options, findsNWidgets(3));
+      expect(
+        [for (final o in options.evaluate()) (o.widget as RadioListTile<ThemeMode>).value],
+        [ThemeMode.light, ThemeMode.dark, ThemeMode.system],
+      );
+      expect(find.text('Light mode'), findsOneWidget);
+      expect(find.text('System/Auto mode'), findsWidgets);
+      final group = tester.widget<RadioGroup<ThemeMode>>(find.byType(RadioGroup<ThemeMode>));
+      expect(group.groupValue, ThemeMode.system);
+
+      // Closing the menu changes nothing.
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+      expect(find.byType(RadioListTile<ThemeMode>), findsNothing);
+      expect(shown(tester), Brightness.light);
+    });
+
+    testWidgets('light and dark mode override the phone', (tester) async {
+      phoneIs(tester, Brightness.dark);
+      final setting = await pumpApp(tester);
+      expect(shown(tester), Brightness.dark);
+
+      await choose(tester, 'Light mode');
+      expect(shown(tester), Brightness.light);
+      expect(setting.mode, ThemeMode.light);
+      expect(find.text('Light mode'), findsOneWidget);
+      expect(await SharedPreferencesAsync().getString('theme_mode'), 'light');
+
+      phoneIs(tester, Brightness.light);
+      await choose(tester, 'Dark mode');
+      expect(shown(tester), Brightness.dark);
+      expect(await SharedPreferencesAsync().getString('theme_mode'), 'dark');
+    });
+
+    testWidgets("the phone's mode is followed as it changes", (tester) async {
+      phoneIs(tester, Brightness.light);
+      await pumpApp(tester);
+      await choose(tester, 'Dark mode');
+      await choose(tester, 'System/Auto mode');
+      expect(shown(tester), Brightness.light);
+
+      phoneIs(tester, Brightness.dark);
+      await tester.pumpAndSettle();
+      expect(shown(tester), Brightness.dark);
+      phoneIs(tester, Brightness.light);
+      await tester.pumpAndSettle();
+      expect(shown(tester), Brightness.light);
+    });
+
+    testWidgets('a saved choice is in effect from the first frame', (tester) async {
+      await SharedPreferencesAsync().setString('theme_mode', 'dark');
+      final setting = ThemeSetting();
+      await setting.load();
+      await tester.pumpWidget(MyApp(
+        themeSetting: setting,
+        home: const Scaffold(body: Text('first frame')),
+      ));
+      expect(Theme.brightnessOf(tester.element(find.text('first frame'))), Brightness.dark);
+    });
+
+    testWidgets('a choice that cannot be saved still applies, with a warning', (tester) async {
+      final storage = _FlakyStorage();
+      SharedPreferencesAsyncPlatform.instance = storage;
+      await pumpApp(tester);
+      storage.failWrites = true;
+
+      await choose(tester, 'Dark mode');
+      expect(tester.takeException(), isA<PlatformException>());
+      expect(shown(tester), Brightness.dark);
+      expect(find.textContaining('Could not save your choice.'), findsOneWidget);
+    });
+
+    /// How far apart two colours are, from 1 to 21.
+    double contrast(Color a, Color b) {
+      final light = a.computeLuminance() > b.computeLuminance() ? a : b;
+      final dark = identical(light, a) ? b : a;
+      return (light.computeLuminance() + 0.05) / (dark.computeLuminance() + 0.05);
+    }
+
+    for (final brightness in Brightness.values) {
+      testWidgets('the card colours can be read in ${brightness.name} mode', (tester) async {
+        await SharedPreferencesAsync()
+            .setString('theme_mode', brightness == Brightness.dark ? 'dark' : 'light');
+        final setting = ThemeSetting();
+        await setting.load();
+        // Spaces occupied out of 200: plenty, filling up, almost full, full.
+        for (final occupied in [0, 150, 190, 200]) {
+          await tester.pumpWidget(const SizedBox());
+          await pumpApp(tester, setting: setting, data: [
+            _facility('1', 'Hornsby', 'Hornsby', '200', '$occupied'),
+          ]);
+          final reason = '$occupied of 200 in ${brightness.name} mode';
+          final surface = Theme.of(tester.element(find.byType(Card))).colorScheme.surfaceContainerLow;
+
+          final count = tester.widget<Text>(find.text('${200 - occupied}'));
+          final bar = tester.widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator));
+          // Large text and a graphic need 3 to 1; small text 4.5 to 1.
+          expect(contrast(count.style!.color!, surface), greaterThanOrEqualTo(3), reason: reason);
+          expect(contrast(bar.color!, bar.backgroundColor!), greaterThanOrEqualTo(1.5),
+              reason: reason);
+          expect(contrast(bar.color!, surface), greaterThanOrEqualTo(3), reason: reason);
+          final chip = tester.widget<Container>(
+            find
+                .ancestor(
+                  of: find.text(const {0: 'Available', 150: 'Filling Up', 190: 'Almost Full', 200: 'Full'}[occupied]!),
+                  matching: find.byType(Container),
+                )
+                .first,
+          );
+          final chipText = tester.widget<Text>(
+            find.text(const {0: 'Available', 150: 'Filling Up', 190: 'Almost Full', 200: 'Full'}[occupied]!),
+          );
+          final chipColour = (chip.decoration! as BoxDecoration).color!;
+          expect(
+            contrast(chipText.style!.color!, chipColour),
+            greaterThanOrEqualTo(4.5),
+            reason: reason,
+          );
+          // Light text on dark colours in dark mode, and the other way round in
+          // light mode, rather than the light palette on a dark card.
+          final isDark = brightness == Brightness.dark;
+          expect(
+            chipText.style!.color!.computeLuminance() > chipColour.computeLuminance(),
+            isDark,
+            reason: reason,
+          );
+          expect(
+            count.style!.color!.computeLuminance() > surface.computeLuminance(),
+            isDark,
+            reason: reason,
+          );
+        }
+      });
+    }
+
+    testWidgets('a car park without data is readable in dark mode', (tester) async {
+      await SharedPreferencesAsync().setString('theme_mode', 'dark');
+      final setting = ThemeSetting();
+      await setting.load();
+      await pumpApp(tester, setting: setting, data: [
+        _facility('1', 'Hornsby', 'Hornsby', '200', '0')..remove('occupancy'),
+      ]);
+      final surface = Theme.of(tester.element(find.byType(Card))).colorScheme.surfaceContainerLow;
+      final chip = tester.widget<Container>(
+        find.ancestor(of: find.text('No Data'), matching: find.byType(Container)).first,
+      );
+      expect(
+        contrast(tester.widget<Text>(find.text('No Data')).style!.color!,
+            (chip.decoration! as BoxDecoration).color!),
+        greaterThanOrEqualTo(4.5),
+      );
+      expect(contrast(tester.widget<Text>(find.text('–')).style!.color!, surface),
+          greaterThanOrEqualTo(3));
+    });
+
+    testWidgets('icons use a blue that stands out in each mode', (tester) async {
+      await pumpApp(tester);
+      Color? heart() =>
+          tester.widget<Icon>(find.descendant(
+            of: find.byTooltip('Add Hornsby to favourites'),
+            matching: find.byType(Icon),
+          )).color;
+      expect(heart(), brandBlue);
+
+      await choose(tester, 'Dark mode');
+      await _open(tester, 'Home');
+      expect(heart(), brandBlueOnDark);
+      expect(contrast(brandBlueOnDark, const Color(0xFF1D1B20)), greaterThanOrEqualTo(4.5));
+    });
+
+    testWidgets('every page fits in dark mode on a small screen with large text',
+        (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+      await SharedPreferencesAsync().setString('theme_mode', 'dark');
+      final setting = ThemeSetting();
+      await setting.load();
+      await pumpApp(tester, setting: setting);
+
+      for (final page in ['Favourites', 'Settings', 'Home']) {
+        await _open(tester, page);
+        expect(tester.takeException(), isNull, reason: page);
+      }
     });
   });
 

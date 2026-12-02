@@ -38,13 +38,34 @@ class CarParkCard extends StatelessWidget {
         : 'Updated ${localizations.formatShortMonthDay(date)}, $time';
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final c = carPark;
-    // One colour band for the count, bar and chip. The accent is used for the
-    // count and bar; the chip's text and background are paired for contrast.
-    final (accent, foreground, background) = switch (c.spaceLevel) {
+  /// The count and bar, then the chip's text and background. Each pair is read
+  /// against the card in its theme.
+  static (Color, Color, Color) _colours(SpaceLevel level, {required bool dark}) {
+    if (dark) {
+      return switch (level) {
+        SpaceLevel.plenty => (
+            Colors.green.shade300,
+            Colors.green.shade100,
+            Colors.green.shade900,
+          ),
+        SpaceLevel.limited => (
+            Colors.orange.shade300,
+            Colors.orange.shade100,
+            const Color(0xFF5A3300),
+          ),
+        SpaceLevel.scarce => (
+            Colors.red.shade300,
+            Colors.red.shade100,
+            const Color(0xFF7F1D1D),
+          ),
+        SpaceLevel.unknown => (
+            Colors.grey.shade400,
+            Colors.grey.shade200,
+            Colors.grey.shade800,
+          ),
+      };
+    }
+    return switch (level) {
       SpaceLevel.plenty => (
           Colors.green.shade800,
           Colors.green.shade900,
@@ -66,6 +87,16 @@ class CarParkCard extends StatelessWidget {
           Colors.grey.shade300,
         ),
     };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final c = carPark;
+    // One colour band for the count, bar and chip. The accent is used for the
+    // count and bar; the chip's text and background are paired for contrast.
+    final dark = Theme.brightnessOf(context) == Brightness.dark;
+    final (accent, foreground, background) = _colours(c.spaceLevel, dark: dark);
     // The red band tells a full car park apart from an almost full one.
     final (label, icon) = switch (c.spaceLevel) {
       SpaceLevel.plenty => ('Available', Icons.check_circle),
@@ -145,7 +176,9 @@ class CarParkCard extends StatelessWidget {
               minHeight: 6,
               borderRadius: BorderRadius.circular(3),
               color: accent,
-              backgroundColor: Colors.grey.shade300,
+              backgroundColor: dark
+                  ? Theme.of(context).colorScheme.surfaceContainerHighest
+                  : Colors.grey.shade300,
             ),
             if (updated != null) ...[
               const SizedBox(height: 8),
@@ -230,7 +263,7 @@ class _FavouriteButton extends StatelessWidget {
               : 'Add ${carPark.name} to favourites',
           icon: Icon(
             isFavourite ? Icons.favorite : Icons.favorite_border,
-            color: brandBlue,
+            color: brandBlueOn(context),
           ),
           onPressed: enabled ? () => _press(context) : null,
         );
