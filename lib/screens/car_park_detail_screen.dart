@@ -394,7 +394,13 @@ class _Spaces extends StatelessWidget {
     final dark = Theme.brightnessOf(context) == Brightness.dark;
     final accent = CarParkCard.coloursFor(c.spaceLevel, dark: dark).$1;
 
-    Widget stat(String value, String label, {Color? colour}) => Expanded(
+    Widget stat(
+      String value,
+      String label, {
+      Color? colour,
+      bool big = false,
+    }) => Expanded(
+      flex: big ? 3 : 2,
       child: Semantics(
         container: true,
         label: '$label: $value',
@@ -403,12 +409,18 @@ class _Spaces extends StatelessWidget {
             children: [
               Text(
                 value,
-                style: text.headlineMedium?.copyWith(
-                  color: colour,
-                  fontWeight: FontWeight.w700,
-                ),
+                style: (big ? text.displayMedium : text.headlineSmall)
+                    ?.copyWith(
+                      color: colour,
+                      fontWeight: big ? FontWeight.w800 : FontWeight.w600,
+                    ),
               ),
-              Text(label, style: text.bodyMedium),
+              Text(
+                label,
+                style: big
+                    ? text.titleMedium?.copyWith(fontWeight: FontWeight.w600)
+                    : text.bodyMedium,
+              ),
             ],
           ),
         ),
@@ -421,12 +433,13 @@ class _Spaces extends StatelessWidget {
         children: [
           Row(
             children: [
-              stat('${c.spots}', 'Total spaces'),
               stat(
                 available == null ? 'Unknown' : '$available',
                 'Available now',
                 colour: accent,
+                big: true,
               ),
+              stat('${c.spots}', 'Total spaces'),
             ],
           ),
           const SizedBox(height: 12),
@@ -491,11 +504,17 @@ class _DistanceTile extends StatelessWidget {
   }
 }
 
-class _BusyTimesView extends StatelessWidget {
+class _BusyTimesView extends StatefulWidget {
   const _BusyTimesView({required this.times});
 
   final BusyTimes times;
 
+  @override
+  State<_BusyTimesView> createState() => _BusyTimesViewState();
+}
+
+class _BusyTimesViewState extends State<_BusyTimesView>
+    with SingleTickerProviderStateMixin {
   static const _weekdays = [
     'Monday',
     'Tuesday',
@@ -508,28 +527,52 @@ class _BusyTimesView extends StatelessWidget {
 
   static String _percent(double v) => '${(v * 100).round()}%';
 
+  late final TabController _tabs;
+
+  @override
+  void initState() {
+    super.initState();
+    // Starts on today, in NSW.
+    _tabs = TabController(
+      length: 7,
+      vsync: this,
+      initialIndex: nswTime().weekday - DateTime.monday,
+    )..addListener(_changed);
+  }
+
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final localizations = MaterialLocalizations.of(context);
     final use24 = MediaQuery.alwaysUse24HourFormatOf(context);
+    final day = _tabs.index;
+    final today = nswTime().weekday - DateTime.monday;
+    final values = widget.times.byWeekdayHour.length == 7
+        ? widget.times.byWeekdayHour[day]
+        : List<double?>.filled(24, null);
 
     String hour(int h) => localizations.formatTimeOfDay(
       TimeOfDay(hour: h, minute: 0),
       alwaysUse24HourFormat: use24,
     );
 
-    String describe(
-      String what,
-      List<double?> values,
-      String Function(int) name,
-    ) {
-      final most = BusyTimes.busiest(values);
-      final least = BusyTimes.quietest(values);
-      if (most == null || least == null) return what;
-      return '$what. Busiest ${name(most)}, about ${_percent(values[most]!)} full. '
-          'Quietest ${name(least)}, about ${_percent(values[least]!)} full.';
-    }
+    final most = BusyTimes.busiest(values);
+    final least = BusyTimes.quietest(values);
+    final description = most == null || least == null
+        ? 'No readings for ${_weekdays[day]}.'
+        : 'Busy by time of day on ${_weekdays[day]}. '
+              'Busiest around ${hour(most)}, about ${_percent(values[most]!)} full. '
+              'Quietest around ${hour(least)}, about ${_percent(values[least]!)} full.';
 
     final hourLabels = [
       for (var h = 0; h < 24; h++)
@@ -543,54 +586,50 @@ class _BusyTimesView extends StatelessWidget {
                 _ => '${h % 12}${h < 12 ? 'am' : 'pm'}',
               },
     ];
-    final today = nswTime().weekday - DateTime.monday;
-
-    Widget section(String title, Widget chart) => Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title, style: text.titleSmall),
-          const SizedBox(height: 8),
-          chart,
-        ],
-      ),
-    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        section(
-          'By time of day',
-          BusyBars(
-            values: times.byHour,
-            labels: hourLabels,
-            description: describe(
-              'Busy by time of day',
-              times.byHour,
-              (h) => 'around ${hour(h)}',
-            ),
-          ),
+        const SizedBox(height: 8),
+        TabBar(
+          controller: _tabs,
+          isScrollable: true,
+          tabAlignment: TabAlignment.start,
+          tabs: [
+            for (var d = 0; d < 7; d++)
+              Tab(
+                // Today is marked, as it is the day the tabs open on.
+                child: Semantics(
+                  label: d == today ? '${_weekdays[d]}, today' : _weekdays[d],
+                  excludeSemantics: true,
+                  child: Text(
+                    d == today
+                        ? '${_weekdays[d].substring(0, 3)} •'
+                        : _weekdays[d].substring(0, 3),
+                  ),
+                ),
+              ),
+          ],
         ),
-        section(
-          'By day of the week',
-          BusyBars(
-            values: times.byWeekday,
-            labels: [for (final d in _weekdays) d.substring(0, 3)],
-            highlight: today,
-            description: describe(
-              'Busy by day of the week',
-              times.byWeekday,
-              (d) => 'on ${_weekdays[d]}s',
-            ),
-          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+          child: values.every((v) => v == null)
+              ? Text(
+                  'No readings for ${_weekdays[day]}.',
+                  style: text.bodyMedium,
+                )
+              : BusyBars(
+                  values: values,
+                  labels: hourLabels,
+                  description: description,
+                ),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
           child: Text(
-            'How full the car park was, on average, over the past 7 days. '
-            'Taller bars are fuller: green has plenty of space, orange is filling '
-            'up and red is nearly full.',
+            'How full the car park was, hour by hour, on average, over the past '
+            '7 days. Taller bars are fuller: green has plenty of space, orange '
+            'is filling up and red is nearly full.',
             style: text.bodySmall,
           ),
         ),

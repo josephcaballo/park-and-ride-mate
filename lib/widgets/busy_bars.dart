@@ -30,7 +30,7 @@ class BusyBars extends StatelessWidget {
 
   static const _height = 120.0;
 
-  static SpaceLevel _level(double full) {
+  static SpaceLevel levelFor(double full) {
     final free = 1 - full;
     if (free > 0.5) return SpaceLevel.plenty;
     if (free < 0.1) return SpaceLevel.scarce;
@@ -62,7 +62,7 @@ class BusyBars extends StatelessWidget {
                           value: values[i],
                           track: track,
                           colour: switch (values[i]) {
-                            final v? => CarParkCard.coloursFor(_level(v), dark: dark).$1,
+                            final v? => CarParkCard.coloursFor(levelFor(v), dark: dark).$1,
                             null => null,
                           },
                           stressed: highlight == null || highlight == i,

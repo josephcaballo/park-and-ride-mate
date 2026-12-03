@@ -2670,24 +2670,31 @@ void main() {
       expect(find.text('Castle Hill'), findsOneWidget);
     });
 
-    testWidgets('busy times are shown by time of day and day of the week', (tester) async {
+    testWidgets('busy times are a bar graph with a tab for each day', (tester) async {
       final requests = <String>[];
       await pump(tester, requests: requests);
       await openHills(tester);
 
-      final bars = tester.widgetList<BusyBars>(find.byType(BusyBars)).toList();
-      expect(bars, hasLength(2));
-      expect(bars[0].values, hasLength(24));
-      expect(bars[0].values[8], closeTo(0.9, 1e-9));
-      expect(bars[0].values[2], closeTo(0.1, 1e-9));
-      expect(bars[0].values[5], isNull);
-      expect(bars[0].description, contains('Busiest around 8:00 AM, about 90% full'));
-      expect(bars[0].description, contains('Quietest around 2:00 AM, about 10% full'));
-      expect(bars[1].values, hasLength(7));
-      expect(bars[1].values.every((v) => v != null), isTrue);
-      expect(bars[1].highlight, DateTime.now().weekday - 1);
-      expect(find.text('By time of day'), findsOneWidget);
-      expect(find.text('By day of the week'), findsOneWidget);
+      expect(find.byType(Tab), findsNWidgets(7));
+      expect(find.text('By day of the week'), findsNothing);
+      // It opens on today, in NSW.
+      final tabs = tester.widget<TabBar>(find.byType(TabBar)).controller!;
+      expect(tabs.index, nswTime().weekday - DateTime.monday);
+
+      BusyBars bars() => tester.widget<BusyBars>(find.byType(BusyBars));
+      expect(bars().values, hasLength(24));
+      expect(bars().values[8], closeTo(0.9, 1e-9));
+      expect(bars().values[2], closeTo(0.1, 1e-9));
+      expect(bars().values[5], isNull);
+      expect(bars().description, contains('Busiest around 8:00 AM, about 90% full'));
+      expect(bars().description, contains('Quietest around 2:00 AM, about 10% full'));
+
+      // Another day has its own hours.
+      await tester.tap(find.byType(Tab).at(4));
+      await tester.pumpAndSettle();
+      expect(tabs.index, 4);
+      expect(bars().description, contains('on Friday'));
+      expect(find.byType(BusyBars), findsOneWidget);
       // A week of days, a request each.
       expect(requests.where((r) => r.contains('history')), hasLength(7));
       expect(requests.where((r) => r.contains('facility=1')), hasLength(7));
@@ -2774,7 +2781,7 @@ void main() {
 
       gate.complete();
       await tester.pumpAndSettle();
-      expect(find.byType(BusyBars), findsNWidgets(2));
+      expect(find.byType(BusyBars), findsOneWidget);
     });
 
     testWidgets('busy times are kept, so reopening a car park asks again for nothing',
@@ -2785,7 +2792,7 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
       await openHills(tester);
-      expect(find.byType(BusyBars), findsNWidgets(2));
+      expect(find.byType(BusyBars), findsOneWidget);
       expect(requests.where((r) => r.contains('history')), hasLength(7));
     });
 
@@ -2889,7 +2896,7 @@ void main() {
       addTearDown(tester.platformDispatcher.clearAllTestValues);
       await tester.pumpAndSettle();
       await openHills(tester);
-      await tester.scrollUntilVisible(find.text('By day of the week'), 200);
+      await tester.scrollUntilVisible(find.byType(TabBar), 200);
       expect(tester.takeException(), isNull);
     });
   });
