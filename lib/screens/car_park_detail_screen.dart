@@ -98,6 +98,10 @@ class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
         _refreshing = request;
       });
     }
+    _whenDone(request);
+  }
+
+  void _whenDone(Future<List<CarPark>> request) {
     void done() {
       if (!mounted || !identical(request, widget.feed.latest)) return;
       setState(() {
@@ -112,7 +116,9 @@ class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
   /// is reported by the main screen, which watches the feed.
   void _refresh() {
     widget.feed.refresh();
-    _locate(askPermission: false);
+    // Not over a lookup that is still running, which would end the other's
+    // wait too soon.
+    if (!_locating) _locate(askPermission: false);
   }
 
   @override
@@ -128,9 +134,8 @@ class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
     // A refresh may have been started just before the page opened.
     widget.feed.addListener(_follow);
     final request = widget.feed.latest;
-    request.then((_) {
-      if (mounted && identical(request, widget.feed.latest)) setState(() {});
-    }, onError: (_) {});
+    if (widget.feed.isLoading) _refreshing = request;
+    _whenDone(request);
     _loadBusyTimes();
     // A position is already known, but may be old; the one found is used when
     // it comes, and a failure then does not hide the known one.
@@ -216,15 +221,22 @@ class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
                     ],
                   ),
                 ),
-                IconButton(
-                  tooltip: _refreshing == null ? 'Refresh' : 'Refreshing',
-                  onPressed: _refreshing == null ? _refresh : null,
-                  icon: _refreshing == null
-                      ? const Icon(Icons.refresh)
-                      : const SizedBox.square(
-                          dimension: 24,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
+                // A live region, so that a screen reader says when it starts.
+                Semantics(
+                  liveRegion: true,
+                  child: IconButton(
+                    tooltip: _refreshing == null ? 'Refresh' : 'Refreshing',
+                    onPressed: _refreshing == null ? _refresh : null,
+                    icon: _refreshing == null
+                        ? const Icon(Icons.refresh)
+                        : const SizedBox.square(
+                            dimension: 24,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              semanticsLabel: 'Refreshing',
+                            ),
+                          ),
+                  ),
                 ),
               ],
             ),
