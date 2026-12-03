@@ -20,6 +20,7 @@ import 'package:peak_to_park_n_ride/format.dart';
 import 'package:peak_to_park_n_ride/models/busy_times.dart';
 import 'package:peak_to_park_n_ride/models/car_park.dart';
 import 'package:peak_to_park_n_ride/nsw_time.dart';
+import 'package:peak_to_park_n_ride/screens/car_park_detail_screen.dart' show MapApp;
 import 'package:peak_to_park_n_ride/screens/car_park_screen.dart';
 import 'package:peak_to_park_n_ride/screens/main_screen.dart';
 import 'package:peak_to_park_n_ride/screens/settings_screen.dart';
@@ -2742,7 +2743,7 @@ void main() {
       await tester.tap(find.text('Google Maps'));
       await tester.pumpAndSettle();
       expect(opened.single.host, 'www.google.com');
-      expect(opened.single.queryParameters['query'], '-33.7,150.9');
+      expect(opened.single.queryParameters['query'], '-33.700000,150.900000');
       expect(find.text('Waze'), findsNothing);
 
       await tester.tap(find.text('Open in Maps'));
@@ -2751,8 +2752,80 @@ void main() {
       await tester.pumpAndSettle();
       expect(opened, hasLength(2));
       expect(opened.last.host, 'waze.com');
-      expect(opened.last.queryParameters['ll'], '-33.7,150.9');
-      expect(opened.last.queryParameters['navigate'], 'yes');
+      expect(opened.last.queryParameters['ll'], '-33.700000,150.900000');
+      // It shows the car park; it does not start a journey.
+      expect(opened.last.queryParameters.containsKey('navigate'), isFalse);
+    });
+
+    test('the map links write coordinates in full', () {
+      // Not "1.0e-7", which neither app could read.
+      final link = MapApp.waze.link(-33.7, 1e-7);
+      expect(link.queryParameters['ll'], '-33.700000,0.000000');
+      expect(MapApp.google.link(-33.7, 1e-7).queryParameters['query'], '-33.700000,0.000000');
+    });
+
+    testWidgets('the choice of map app has a heading and only one sheet', (tester) async {
+      await pump(tester);
+      await openHills(tester);
+      // Two quick taps, before the first sheet is up.
+      await tester.tap(find.text('Open in Maps'));
+      await tester.tap(find.text('Open in Maps'), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(find.text('Open the car park in'), findsOneWidget);
+      expect(find.text('Waze'), findsOneWidget);
+    });
+
+    testWidgets('the link uses the car park as refreshed while choosing', (tester) async {
+      final opened = <Uri>[];
+      await pump(tester, openLink: (uri) async {
+        opened.add(uri);
+        return true;
+      });
+      await openHills(tester);
+      await tester.tap(find.text('Open in Maps'));
+      await tester.pumpAndSettle();
+
+      final original = facilities[0];
+      addTearDown(() => facilities[0] = original);
+      facilities[0] = _facility('1', 'Hills Showground', 'Castle Hill', '200', '50',
+          latitude: '-33.71', longitude: '150.91');
+      tester
+          .widget<CarParkScreen>(find.byType(CarParkScreen, skipOffstage: false))
+          .feed!
+          .refresh();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Waze'));
+      await tester.pumpAndSettle();
+      expect(opened.single.queryParameters['ll'], '-33.710000,150.910000');
+    });
+
+    testWidgets('a map link that throws is reported, whichever app', (tester) async {
+      await pump(tester, openLink: (uri) async => throw StateError('no handler'));
+      await openHills(tester);
+      await tester.tap(find.text('Open in Maps'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Google Maps'));
+      await tester.pumpAndSettle();
+      expect(find.text('Could not open the map.'), findsOneWidget);
+    });
+
+    testWidgets('leaving the page while choosing opens nothing', (tester) async {
+      final opened = <Uri>[];
+      await pump(tester, openLink: (uri) async {
+        opened.add(uri);
+        return true;
+      });
+      await openHills(tester);
+      await tester.tap(find.text('Open in Maps'));
+      await tester.pumpAndSettle();
+      tester
+          .state<NavigatorState>(find.byType(Navigator).first)
+          .popUntil((route) => route.isFirst);
+      await tester.pumpAndSettle();
+      expect(find.text('Car park details'), findsNothing);
+      expect(opened, isEmpty);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('leaving the choice of map app opens nothing', (tester) async {
