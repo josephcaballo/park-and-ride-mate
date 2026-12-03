@@ -23,8 +23,8 @@ class CarParkApiException implements Exception {
 /// `--dart-define=PARK_N_RIDE_API_KEY=...`.
 class CarParkApi {
   CarParkApi({http.Client? client, String? apiKey})
-      : _client = client ?? http.Client(),
-        _apiKey = apiKey ?? _keyFromEnv();
+    : _client = client ?? http.Client(),
+      _apiKey = apiKey ?? _keyFromEnv();
 
   static String _keyFromEnv() {
     const defined = String.fromEnvironment('PARK_N_RIDE_API_KEY');
@@ -34,7 +34,8 @@ class CarParkApi {
         : '';
   }
 
-  static const _fullListUrl = 'https://api.transport.nsw.gov.au/v1/carpark/full-list';
+  static const _fullListUrl =
+      'https://api.transport.nsw.gov.au/v1/carpark/full-list';
 
   static const _historyHost = 'api.transport.nsw.gov.au';
   static const _historyPath = '/v1/carpark/history';
@@ -64,20 +65,29 @@ class CarParkApi {
 
     final http.Response response;
     try {
-      response = await _client.get(Uri.parse(_fullListUrl), headers: {
-        'Authorization': 'apikey $_apiKey',
-        'Accept': 'application/json',
-      }).timeout(_timeLimit);
+      response = await _client
+          .get(
+            Uri.parse(_fullListUrl),
+            headers: {
+              'Authorization': 'apikey $_apiKey',
+              'Accept': 'application/json',
+            },
+          )
+          .timeout(_timeLimit);
     } on TimeoutException {
       throw CarParkApiException(
         'The car park data took too long to load. Please try again.',
       );
     }
     if (response.statusCode == 401 || response.statusCode == 403) {
-      throw CarParkApiException('The API key was rejected (${response.statusCode}).');
+      throw CarParkApiException(
+        'The API key was rejected (${response.statusCode}).',
+      );
     }
     if (response.statusCode != 200) {
-      throw CarParkApiException('Car Park API returned ${response.statusCode}.');
+      throw CarParkApiException(
+        'Car Park API returned ${response.statusCode}.',
+      );
     }
 
     final list = jsonDecode(response.body) as List<dynamic>;
@@ -94,7 +104,10 @@ class CarParkApi {
   ///
   /// NOTE: the request and reply formats of the history endpoint have not been
   /// checked against a live key. [parseHistory] accepts several shapes.
-  Future<List<OccupancyReading>> fetchHistory(String facilityId, DateTime day) async {
+  Future<List<OccupancyReading>> fetchHistory(
+    String facilityId,
+    DateTime day,
+  ) async {
     if (!hasApiKey) {
       throw CarParkApiException(
         'No API key. Add PARK_N_RIDE_API_KEY=<your key> to the .env file.',
@@ -104,10 +117,18 @@ class CarParkApi {
     final date = '${day.year}-$month-${day.day.toString().padLeft(2, '0')}';
     final http.Response response;
     try {
-      response = await _client.get(
-        Uri.https(_historyHost, _historyPath, {'facility': facilityId, 'eventdate': date}),
-        headers: {'Authorization': 'apikey $_apiKey', 'Accept': 'application/json'},
-      ).timeout(_historyTimeLimit);
+      response = await _client
+          .get(
+            Uri.https(_historyHost, _historyPath, {
+              'facility': facilityId,
+              'eventdate': date,
+            }),
+            headers: {
+              'Authorization': 'apikey $_apiKey',
+              'Accept': 'application/json',
+            },
+          )
+          .timeout(_historyTimeLimit);
     } on TimeoutException {
       throw CarParkApiException('The history took too long to load.');
     } on Exception {
@@ -115,7 +136,9 @@ class CarParkApi {
       throw CarParkApiException('The history could not be loaded.');
     }
     if (response.statusCode != 200) {
-      throw CarParkApiException('Car Park history returned ${response.statusCode}.');
+      throw CarParkApiException(
+        'Car Park history returned ${response.statusCode}.',
+      );
     }
     try {
       return parseHistory(response.body);
@@ -174,22 +197,32 @@ class CarParkApi {
       // One reading on its own.
       final Map<String, dynamic> map when map.containsKey('occupancy') => [map],
       final Map<String, dynamic> map => [
-          for (final value in map.values)
-            if (value is List<dynamic>) ...value,
-        ],
+        for (final value in map.values)
+          if (value is List<dynamic>) ...value,
+      ],
       _ => throw const FormatException('Unexpected history'),
     };
     final readings = <OccupancyReading>[];
     for (final entry in entries) {
       if (entry is! Map<String, dynamic>) continue;
-      final rawTime = entry['MessageDate'] ?? entry['messageDate'] ?? entry['time'];
+      final rawTime =
+          entry['MessageDate'] ?? entry['messageDate'] ?? entry['time'];
       // The time at the car park, as given: a zone, if there is one, is dropped.
       final time = DateTime.tryParse(
-        '$rawTime'.trim().replaceFirst(RegExp(r'(Z|[+-]\d\d:?\d\d)$'), ''),
+        '$rawTime'.trim().replaceFirst(
+          // After a time, so that the day in a date is not taken for a zone.
+          RegExp(
+            r'(?<=:\d\d(?:\.\d+)?)\s*(?:Z|[+-]\d\d(?::?\d\d)?)$',
+            caseSensitive: false,
+          ),
+          '',
+        ),
       );
       if (time == null) continue;
       final occupancy = entry['occupancy'];
-      final total = occupancy is Map<String, dynamic> ? occupancy['total'] : occupancy;
+      final total = occupancy is Map<String, dynamic>
+          ? occupancy['total']
+          : occupancy;
       final occupied = int.tryParse('$total');
       if (occupied == null) continue;
       readings.add(OccupancyReading(time: time, occupied: occupied));

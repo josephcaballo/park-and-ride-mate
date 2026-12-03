@@ -472,7 +472,7 @@ void main() {
   });
 
   testWidgets('a reading from today shows the time only', (tester) async {
-    final now = DateTime.now();
+    final now = nswTime();
     final today = DateTime(now.year, now.month, now.day, 18, 6);
     await _pumpScreen(tester, [
       _facility('1', 'Hornsby', 'Hornsby', '100', '1')
@@ -2889,6 +2889,35 @@ void main() {
       handle.dispose();
     });
 
+    testWidgets('unknown availability fits a narrow screen', (tester) async {
+      final client = MockClient((request) async {
+        if (request.url.path.contains('history')) return http.Response('no', 500);
+        return http.Response(
+          jsonEncode([
+            _facility('1', 'Hills Showground', 'Castle Hill', '200', 'x'),
+          ]),
+          200,
+        );
+      });
+      tester.view.physicalSize = const Size(320, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+        home: MainScreen(
+          themeSetting: ThemeSetting(),
+          api: CarParkApi(client: client, apiKey: 'test'),
+          locationService: _FakeLocation(),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Hills Showground'));
+      await tester.pumpAndSettle();
+      expect(find.text('Unknown'), findsWidgets);
+      expect(tester.takeException(), isNull);
+      // On one line.
+      expect(tester.getSize(find.text('Unknown').last).height, lessThan(80));
+    });
+
     testWidgets('details fit a small screen with large text', (tester) async {
       await pump(tester);
       tester.view.physicalSize = const Size(320, 568);
@@ -2905,7 +2934,7 @@ void main() {
     OccupancyReading at(DateTime time, int occupied) =>
         OccupancyReading(time: time, occupied: occupied);
 
-    test('average the share of spaces taken by hour and by weekday', () {
+    test('average the share of spaces taken by weekday and hour', () {
       // 2024-11-25 was a Monday.
       final times = BusyTimes.from([
         at(DateTime(2024, 11, 25, 8), 50),
@@ -2914,21 +2943,22 @@ void main() {
         at(DateTime(2024, 11, 26, 14), 200), // more than the spaces
       ], spots: 100);
 
-      expect(times.byHour[8], closeTo((0.5 + 1 + 0.25) / 3, 1e-9));
-      expect(times.byHour[14], 1.0);
-      expect(times.byHour[3], isNull);
-      expect(times.byWeekday[0], closeTo(0.75, 1e-9));
-      expect(times.byWeekday[1], closeTo((0.25 + 1) / 2, 1e-9));
-      expect(times.byWeekday[2], isNull);
+      final monday = times.byWeekdayHour[0];
+      final tuesday = times.byWeekdayHour[1];
+      expect(monday[8], closeTo(0.75, 1e-9));
+      expect(monday[3], isNull);
+      expect(tuesday[8], closeTo(0.25, 1e-9));
+      expect(tuesday[14], 1.0);
+      expect(times.byWeekdayHour[2].every((v) => v == null), isTrue);
       expect(times.hasData, isTrue);
-      expect(BusyTimes.busiest(times.byHour), 14);
-      expect(BusyTimes.quietest(times.byHour), 8);
+      expect(BusyTimes.busiest(tuesday), 14);
+      expect(BusyTimes.quietest(tuesday), 8);
     });
 
     test('have nothing to show without readings', () {
       final times = BusyTimes.from(const [], spots: 100);
       expect(times.hasData, isFalse);
-      expect(BusyTimes.busiest(times.byHour), isNull);
+      expect(BusyTimes.busiest(times.byWeekdayHour[0]), isNull);
       expect(BusyTimes.from([at(DateTime(2024, 11, 25, 8), 5)], spots: 0).hasData, isFalse);
     });
 
@@ -3066,6 +3096,33 @@ void main() {
       );
       await api.fetchRecentHistory('1', days: 3, today: DateTime(2024, 3, 2));
       expect(dates, ['2024-03-01', '2024-02-29', '2024-02-28']);
+    });
+
+    test('a time with a zone written after a space is still read', () {
+      for (final stamp in [
+        '2024-11-25 08:00:00 +1000',
+        '2024-11-25 08:00:00 Z',
+        '2024-11-25T08:00:00+10',
+        '2024-11-25T08:00:00-05',
+        '2024-11-25T08:00:00.500+10:00',
+        '2024-11-25T08:00z',
+      ]) {
+        final readings = CarParkApi.parseHistory(jsonEncode([
+          {
+            'MessageDate': stamp,
+            'occupancy': {'total': '1'},
+          },
+        ]));
+        expect(readings.single.time.hour, 8, reason: stamp);
+        expect(readings.single.time.day, 25, reason: stamp);
+      }
+    });
+
+    test('a bar at 90% full has the colour of a card with 10% free', () {
+      expect(CarPark.levelForFull(0.9), SpaceLevel.limited);
+      expect(CarPark.levelForFull(0.91), SpaceLevel.scarce);
+      expect(CarPark.levelForFull(0.5), SpaceLevel.limited);
+      expect(CarPark.levelForFull(0.49), SpaceLevel.plenty);
     });
 
     test('a reading on its own is read', () {

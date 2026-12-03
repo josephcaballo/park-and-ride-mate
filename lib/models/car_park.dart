@@ -53,6 +53,15 @@ class CarPark {
   /// [SpaceLevel.plenty] with more than half the spaces free,
   /// [SpaceLevel.scarce] below [almostFullThreshold], otherwise
   /// [SpaceLevel.limited].
+  /// The level for a share of the spaces taken (0 to 1), by the same rule as
+  /// [spaceLevel]. Rounded, so that 0.9 full is exactly 10% free.
+  static SpaceLevel levelForFull(double full) {
+    final free = ((1 - full) * 1e9).round() / 1e9;
+    if (free > 0.5) return SpaceLevel.plenty;
+    if (free < almostFullThreshold) return SpaceLevel.scarce;
+    return SpaceLevel.limited;
+  }
+
   SpaceLevel get spaceLevel {
     final available = this.available;
     if (available == null) return SpaceLevel.unknown;

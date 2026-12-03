@@ -15,8 +15,8 @@ South Wales, using live data from the Transport for NSW (TfNSW) Car Park API.
   bar and the time of the reading.
 - **Car park details:** tap a card for its name, suburb and address, a map,
   total and free spaces, when it was last updated, your straight-line distance,
-  and bar graphs of how busy it usually is by time of day and day of the week
-  (the average of the past 7 days). The map is OpenStreetMap, which is sent the
+  and, for each day of the week, a bar graph of how full it was at each hour
+  (from the latest reading of that weekday, within the past 7 days). The map is OpenStreetMap, which is sent the
   car park's position, not yours. Busy times come from the Car Park API's
   history, one request per day, and are not shown if it cannot be loaded.
 - **Refresh:** pull down on the list or tap the refresh button. The cards stay

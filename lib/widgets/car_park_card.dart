@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../brand.dart';
 import '../models/car_park.dart';
+import '../nsw_time.dart';
 import '../services/favourites.dart';
 import 'favourites_warning.dart';
 import 'warnings.dart';
@@ -37,7 +38,8 @@ class CarParkCard extends StatelessWidget {
       TimeOfDay.fromDateTime(date),
       alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
     );
-    return DateUtils.isSameDay(date, DateTime.now())
+    // The reading is on the car park's clock, so "today" is NSW's.
+    return DateUtils.isSameDay(date, nswTime())
         ? time
         : '${localizations.formatShortMonthDay(date)}, $time';
   }

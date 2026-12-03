@@ -7,45 +7,29 @@ class OccupancyReading {
   final int occupied;
 }
 
-/// How full a car park usually is, from past readings: the average share of
-/// spaces taken (0 to 1) in each hour of the day and on each day of the week.
-/// An entry is null where there were no readings.
+/// How full a car park was, from past readings: the average share of spaces
+/// taken (0 to 1) in each hour of each day of the week. An entry is null where
+/// there were no readings.
 class BusyTimes {
-  const BusyTimes({
-    required this.byHour,
-    required this.byWeekday,
-    this.byWeekdayHour = const [],
-  });
-
-  /// 24 entries, from midnight.
-  final List<double?> byHour;
-
-  /// 7 entries, from Monday.
-  final List<double?> byWeekday;
+  const BusyTimes({required this.byWeekdayHour});
 
   /// 7 rows, from Monday, of 24 entries each, from midnight: how full it is at
   /// each hour of each day of the week.
   final List<List<double?>> byWeekdayHour;
 
-  bool get hasData => byHour.any((v) => v != null);
+  bool get hasData => byWeekdayHour.any((day) => day.any((v) => v != null));
 
   factory BusyTimes.from(Iterable<OccupancyReading> readings, {required int spots}) {
-    final hours = _Averages(24);
-    final days = _Averages(7);
     final cells = _Averages(7 * 24);
     if (spots > 0) {
       for (final reading in readings) {
         final share = (reading.occupied / spots).clamp(0.0, 1.0);
-        hours.add(reading.time.hour, share);
         final day = reading.time.weekday - DateTime.monday;
-        days.add(day, share);
         cells.add(day * 24 + reading.time.hour, share);
       }
     }
     final all = cells.averages;
     return BusyTimes(
-      byHour: hours.averages,
-      byWeekday: days.averages,
       byWeekdayHour: [for (var d = 0; d < 7; d++) all.sublist(d * 24, d * 24 + 24)],
     );
   }

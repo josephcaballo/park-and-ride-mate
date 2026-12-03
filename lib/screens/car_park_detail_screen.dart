@@ -407,13 +407,17 @@ class _Spaces extends StatelessWidget {
         child: ExcludeSemantics(
           child: Column(
             children: [
-              Text(
-                value,
-                style: (big ? text.displayMedium : text.headlineSmall)
-                    ?.copyWith(
-                      color: colour,
-                      fontWeight: big ? FontWeight.w800 : FontWeight.w600,
-                    ),
+              // Scaled down rather than broken across lines ("Unknown").
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  value,
+                  style: (big ? text.displayMedium : text.headlineSmall)
+                      ?.copyWith(
+                        color: colour,
+                        fontWeight: big ? FontWeight.w800 : FontWeight.w600,
+                      ),
+                ),
               ),
               Text(
                 label,
