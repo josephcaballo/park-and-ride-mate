@@ -32,6 +32,7 @@ import 'package:peak_to_park_n_ride/services/location_service.dart';
 import 'package:peak_to_park_n_ride/services/route_service.dart';
 import 'package:peak_to_park_n_ride/services/theme_setting.dart';
 import 'package:peak_to_park_n_ride/widgets/busy_bars.dart';
+import 'package:peak_to_park_n_ride/widgets/park_and_ride_mate_tile.dart';
 import 'package:peak_to_park_n_ride/widgets/park_and_ride_mate_logo.dart';
 import 'package:peak_to_park_n_ride/widgets/car_park_card.dart';
 import 'package:peak_to_park_n_ride/widgets/sliding_pages.dart';
@@ -993,7 +994,7 @@ void main() {
     await _open(tester, 'Settings');
     expect(_selectedPage(tester), 2);
     expect(find.byIcon(Icons.settings), findsOneWidget);
-    expect(find.text('Peak to Park & Ride'), findsOneWidget);
+    expect(find.byType(ParkAndRideMateTile), findsOneWidget);
 
     await _open(tester, 'Home');
     expect(_selectedPage(tester), 0);
@@ -2200,7 +2201,16 @@ void main() {
     testWidgets('describe the app, its version and where feedback goes', (tester) async {
       await openSettings(tester);
 
-      expect(find.text('Peak to Park & Ride'), findsOneWidget);
+      // The picture, which names the app, in place of a title.
+      expect(find.text('Peak to Park & Ride'), findsNothing);
+      final picture = find.byType(ParkAndRideMateTile);
+      expect(picture, findsOneWidget);
+      final image = tester.widget<Image>(find.descendant(of: picture, matching: find.byType(Image)));
+      expect((image.image as AssetImage).assetName, 'assets/images/park_and_ride_mate.png');
+      expect(tester.takeException(), isNull);
+      // Above the description.
+      expect(tester.getBottomLeft(picture).dy,
+          lessThan(tester.getTopLeft(find.textContaining('how many spaces are free')).dy));
       expect(find.textContaining('how many spaces are free'), findsOneWidget);
       expect(find.text('1.0.0 (1)'), findsOneWidget);
       expect(find.textContaining('Transport for NSW'), findsOneWidget);
