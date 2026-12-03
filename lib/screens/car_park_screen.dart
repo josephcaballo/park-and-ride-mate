@@ -14,7 +14,7 @@ import '../services/route_service.dart';
 import '../widgets/car_park_card.dart';
 import '../widgets/car_parks_view.dart';
 import 'car_park_detail_screen.dart';
-import '../widgets/park_and_ride_logo.dart';
+import '../widgets/park_and_ride_mate_logo.dart';
 import '../widgets/sliding_pages.dart';
 
 class CarParkScreen extends StatefulWidget {
@@ -229,43 +229,64 @@ class _CarParkScreenState extends State<CarParkScreen> {
           preferredSize: Size.fromHeight(3),
           child: ColoredBox(color: brandAccent, child: SizedBox(height: 3, width: double.infinity)),
         ),
-        title: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const ParkAndRideLogo(),
-            const SizedBox(width: 12),
-            Flexible(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text.rich(
-                    TextSpan(
-                      style: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
-                        height: 1.1,
+        // Read as the app's name, not as "Park", "Ride" and "MATE" in pieces.
+        title: Semantics(
+          header: true,
+          label: 'Park and Ride Mate',
+          excludeSemantics: true,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const ParkAndRideMateLogo(),
+              const SizedBox(width: 12),
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text.rich(
+                      TextSpan(
+                        style: const TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                          height: 1.1,
+                        ),
+                        children: const [
+                          TextSpan(text: 'Park'),
+                          TextSpan(text: '&', style: TextStyle(color: brandAccent)),
+                          TextSpan(text: 'Ride'),
+                        ],
                       ),
-                      children: const [
-                        TextSpan(text: 'Park'),
-                        TextSpan(text: '&', style: TextStyle(color: brandAccent)),
-                        TextSpan(text: 'Ride'),
-                      ],
                     ),
-                  ),
-                  Text(
-                    'AVAILABILITY',
-                    style: TextStyle(
-                      fontSize: 11,
-                      letterSpacing: 2,
-                      fontWeight: FontWeight.w500,
-                      color: Colors.white.withValues(alpha: 0.8),
+                    // An amber pill with the word cut out of it in navy, as in the
+                    // Park&Ride Mate picture. Navy, as the brand blue is too light
+                    // for small text on the amber.
+                    const SizedBox(height: 2),
+                    DecoratedBox(
+                      key: const ValueKey('mate-pill'),
+                      decoration: BoxDecoration(
+                        color: brandAccent,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 10, vertical: 1),
+                        child: Text(
+                          'MATE',
+                          style: TextStyle(
+                            fontSize: 12,
+                            letterSpacing: 1.5,
+                            fontWeight: FontWeight.w800,
+                            height: 1.25,
+                            color: brandNavy,
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
         actions: [
           IconButton(
@@ -311,12 +332,13 @@ class _CarParkScreenState extends State<CarParkScreen> {
             : 'Finding your location…';
     // Set when the latest attempt failed but an earlier position is in use.
     final stale = _origin != null && _locationError != null;
-    final from = stale ? 'your last known location' : 'you';
+    // Plainly "within 20 km" when the position is current; the old one is said.
+    final from = stale ? ' of your last known location' : '';
     final nearby = switch (visible.length) {
-      0 => 'No car parks within $_radiusKm km of $from. '
+      0 => 'No car parks within $_radiusKm km$from. '
           'Search for a suburb or car park to see others.',
-      1 => '1 car park within $_radiusKm km of $from',
-      final count => '$count car parks within $_radiusKm km of $from',
+      1 => '1 car park within $_radiusKm km$from',
+      final count => '$count car parks within $_radiusKm km$from',
     };
     // Only shown while nothing is searched for.
     final summary = _origin == null
@@ -349,7 +371,7 @@ class _CarParkScreenState extends State<CarParkScreen> {
               child: _SearchField(
                 names: names,
                 selected: search,
-                hintText: 'Search suburb',
+                hintText: 'Search',
                 onChanged: _select,
               ),
             ),

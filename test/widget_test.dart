@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -31,6 +32,7 @@ import 'package:peak_to_park_n_ride/services/location_service.dart';
 import 'package:peak_to_park_n_ride/services/route_service.dart';
 import 'package:peak_to_park_n_ride/services/theme_setting.dart';
 import 'package:peak_to_park_n_ride/widgets/busy_bars.dart';
+import 'package:peak_to_park_n_ride/widgets/park_and_ride_mate_logo.dart';
 import 'package:peak_to_park_n_ride/widgets/car_park_card.dart';
 import 'package:peak_to_park_n_ride/widgets/sliding_pages.dart';
 
@@ -331,7 +333,7 @@ void main() {
       _facility('3', 'Schofields', 'Schofields', '100', '3'),
     ]);
 
-    const summary = '3 car parks within 20 km of you';
+    const summary = '3 car parks within 20 km';
     final field = find.byType(TextField);
     String text() => tester.widget<TextField>(field).controller!.text;
 
@@ -472,6 +474,115 @@ void main() {
     );
   });
 
+  testWidgets('the search box says just "Search", and the summary does not say "of you"',
+      (tester) async {
+    await _pumpScreen(tester, [
+      _facility('1', 'Hornsby', 'Hornsby', '100', '1'),
+    ]);
+    expect(find.text('Search'), findsOneWidget);
+    expect(find.text('Search suburb'), findsNothing);
+    expect(find.text('1 car park within 20 km'), findsOneWidget);
+    expect(find.textContaining('of you'), findsNothing);
+  });
+
+  group('the Home title', () {
+    final facility = _facility('1', 'Hornsby', 'Hornsby', '100', '1');
+    Finder wordmark() => find.byWidgetPredicate(
+          (w) => w is RichText && w.text.toPlainText() == 'Park&Ride',
+        );
+
+    testWidgets('has the picture to the left of its texts, over the MATE pill', (tester) async {
+      await _pumpScreen(tester, [facility]);
+      final picture = find.byType(ParkAndRideMateLogo);
+      final pill = find.byKey(const ValueKey('mate-pill'));
+      expect(picture, findsOneWidget);
+      expect(wordmark(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      final image = tester.widget<Image>(find.descendant(of: picture, matching: find.byType(Image)));
+      expect((image.image as AssetImage).assetName, 'assets/images/park_and_ride_mate_icon.png');
+      expect(find.text('AVAILABILITY'), findsNothing);
+
+      // To the left of both texts, and the texts stacked, left-aligned.
+      expect(tester.getTopRight(picture).dx, lessThan(tester.getTopLeft(wordmark()).dx));
+      expect(tester.getTopRight(picture).dx, lessThan(tester.getTopLeft(pill).dx));
+      expect(tester.getTopLeft(pill).dx, moreOrLessEquals(tester.getTopLeft(wordmark()).dx, epsilon: 1));
+      expect(tester.getTopLeft(pill).dy, greaterThanOrEqualTo(tester.getBottomLeft(wordmark()).dy - 1));
+      // Level with the two texts together.
+      final textsCentre = (tester.getTopLeft(wordmark()).dy + tester.getBottomLeft(pill).dy) / 2;
+      expect(tester.getCenter(picture).dy, closeTo(textsCentre, 3));
+    });
+
+    testWidgets('has MATE cut out of an amber pill that can be read', (tester) async {
+      await _pumpScreen(tester, [facility]);
+      final pill = find.byKey(const ValueKey('mate-pill'));
+      expect(find.descendant(of: pill, matching: find.text('MATE')), findsOneWidget);
+      final decoration = tester.widget<DecoratedBox>(pill).decoration as BoxDecoration;
+      final word = tester.widget<Text>(find.text('MATE')).style!.color!;
+      expect(decoration.color, brandAccent);
+      expect(word, brandNavy);
+
+      double contrast(Color a, Color b) {
+        final light = a.computeLuminance() > b.computeLuminance() ? a : b;
+        final dark = identical(light, a) ? b : a;
+        return (light.computeLuminance() + 0.05) / (dark.computeLuminance() + 0.05);
+      }
+
+      // Small text, so the full AA ratio.
+      expect(contrast(word, decoration.color!), greaterThanOrEqualTo(4.5));
+    });
+
+    testWidgets('is read as one name, with the search box saying what it searches',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      await _pumpScreen(tester, [facility]);
+      expect(find.bySemanticsLabel('Park and Ride Mate'), findsOneWidget);
+      // Not in pieces.
+      expect(find.bySemanticsLabel('MATE'), findsNothing);
+      expect(find.bySemanticsLabel(RegExp('Suburb or car park')), findsWidgets);
+      handle.dispose();
+    });
+
+    for (final scale in [1.5, 2.0, 3.0]) {
+      testWidgets('fits the app bar at text size ${scale}x', (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearAllTestValues);
+        await _pumpScreen(tester, [facility]);
+        expect(tester.takeException(), isNull);
+        final bar = tester.getRect(find.byType(AppBar));
+        expect(tester.getRect(find.byKey(const ValueKey('mate-pill'))).bottom,
+            lessThanOrEqualTo(bar.bottom));
+        expect(tester.getRect(find.byType(ParkAndRideMateLogo)).top,
+            greaterThanOrEqualTo(bar.top));
+      });
+    }
+
+    testWidgets('has a picture whose background is exactly the app bar blue', (tester) async {
+      await tester.runAsync(() async {
+        final data = await rootBundle.load('assets/images/park_and_ride_mate_icon.png');
+        final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
+        final image = (await codec.getNextFrame()).image;
+        final bytes = (await image.toByteData())!;
+        int rgbAt(int x, int y) {
+          final i = (y * image.width + x) * 4;
+          return (bytes.getUint8(i) << 16) | (bytes.getUint8(i + 1) << 8) | bytes.getUint8(i + 2);
+        }
+
+        final blue = brandBlue.toARGB32() & 0xFFFFFF;
+        // The edges, which are all background, so the picture leaves no box.
+        for (final (x, y) in [
+          (0, 0),
+          (image.width - 1, 0),
+          (0, image.height - 1),
+          (image.width - 1, image.height - 1),
+          (image.width ~/ 2, 0),
+          (0, image.height ~/ 2),
+        ]) {
+          expect(rgbAt(x, y), blue, reason: 'at $x,$y');
+        }
+      });
+    });
+  });
+
   testWidgets('a reading from today shows the time only', (tester) async {
     final now = nswTime();
     final today = DateTime(now.year, now.month, now.day, 18, 6);
@@ -505,7 +616,7 @@ void main() {
       _facility('2', 'Outside', 'Outside', '100', '1', latitude: '-33.61', longitude: '151.0'),
       _facility('3', 'Nowhere', 'Nowhere', '100', '1', latitude: '', longitude: ''),
     ]);
-    const summary = '1 car park within 20 km of you';
+    const summary = '1 car park within 20 km';
 
     expect(find.byType(Card), findsOneWidget);
     expect(find.widgetWithText(Card, 'Inside'), findsOneWidget);
@@ -539,7 +650,7 @@ void main() {
       _facility('1', 'Kiama', 'Kiama', '42', '6', latitude: '-34.67', longitude: '150.85'),
     ]);
 
-    expect(find.textContaining('No car parks within 20 km of you.'), findsOneWidget);
+    expect(find.textContaining('No car parks within 20 km.'), findsOneWidget);
     expect(find.byType(Card), findsNothing);
 
     await _pick(tester, 'Kiama');
@@ -1927,36 +2038,36 @@ void main() {
 
       // To a page further along: it comes from the right.
       await startOpening(tester, 'Favourites');
-      expect(left(tester, 'AVAILABILITY'), inExclusiveRange(-width, 0));
+      expect(left(tester, 'MATE'), inExclusiveRange(-width, 0));
       expect(left(tester, 'Favourites'), inExclusiveRange(0, width));
       // The two stay side by side.
       expect(
-        left(tester, 'Favourites') - left(tester, 'AVAILABILITY'),
+        left(tester, 'Favourites') - left(tester, 'MATE'),
         moreOrLessEquals(width),
       );
       await tester.pumpAndSettle();
       expect(left(tester, 'Favourites'), 0);
-      expect(find.text('AVAILABILITY'), findsNothing);
+      expect(find.text('MATE'), findsNothing);
 
       // And back from the left.
       await startOpening(tester, 'Home');
-      expect(left(tester, 'AVAILABILITY'), inExclusiveRange(-width, 0));
+      expect(left(tester, 'MATE'), inExclusiveRange(-width, 0));
       expect(left(tester, 'Favourites'), inExclusiveRange(0, width));
       await tester.pumpAndSettle();
-      expect(left(tester, 'AVAILABILITY'), 0);
+      expect(left(tester, 'MATE'), 0);
       expect(find.widgetWithText(AppBar, 'Favourites'), findsNothing);
     });
 
     testWidgets('changing course part way carries on from there', (tester) async {
       await _pumpMain(tester, facilities);
       await startOpening(tester, 'Favourites');
-      final before = left(tester, 'AVAILABILITY');
+      final before = left(tester, 'MATE');
 
       await tester.tap(find.widgetWithText(NavigationDestination, 'Home'));
       await tester.pump();
-      expect(left(tester, 'AVAILABILITY'), moreOrLessEquals(before, epsilon: 1));
+      expect(left(tester, 'MATE'), moreOrLessEquals(before, epsilon: 1));
       await tester.pumpAndSettle();
-      expect(left(tester, 'AVAILABILITY'), 0);
+      expect(left(tester, 'MATE'), 0);
       expect(tester.takeException(), isNull);
     });
 
@@ -2043,14 +2154,14 @@ void main() {
       await tester.tap(find.widgetWithText(NavigationDestination, 'Favourites'));
       await tester.pump();
       // No time has passed, and nothing is part way across.
-      expect(find.text('AVAILABILITY'), findsNothing);
+      expect(find.text('MATE'), findsNothing);
       expect(tester.getTopLeft(find.widgetWithText(AppBar, 'Favourites')).dx, 0);
 
       await tester.tap(find.widgetWithText(NavigationDestination, 'Home'));
       await tester.pump();
       expect(find.widgetWithText(AppBar, 'Favourites'), findsNothing);
       expect(tester.getTopLeft(find.byType(AppBar)).dx, 0);
-      expect(find.text('AVAILABILITY'), findsOneWidget);
+      expect(find.text('MATE'), findsOneWidget);
     });
   });
 
@@ -2550,7 +2661,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.widgetWithText(Card, 'Kiama'), findsOneWidget);
     expect(find.widgetWithText(Card, 'Hornsby'), findsNothing);
-    expect(find.text('1 car park within 20 km of you'), findsOneWidget);
+    expect(find.text('1 car park within 20 km'), findsOneWidget);
 
     // A failed pull to refresh keeps what the last position showed.
     location.error = LocationException('Location services are turned off.');

@@ -34,7 +34,7 @@ State is held in `StatefulWidget`s, with two `ChangeNotifier`s owned by `MainScr
 - `lib/screens/favourites_screen.dart` — the favourite car parks in a `ReorderableListView`.
 - `lib/services/car_park_feed.dart` — `CarParkFeed`, the latest request shared by the pages, and the last data fetched.
 - `lib/services/favourites.dart` — `Favourites`, ordered facility ids saved with `SharedPreferencesAsync`.
-- `lib/widgets/` — the car park card (with its favourite button), `CarParksView` (loading, error and refresh states), the centred message view, the logo, the snack bar warnings and `SlidingPages`.
+- `lib/widgets/` — the car park card (with its favourite button), `CarParksView` (loading, error and refresh states), the centred message view, the logo (`ParkAndRideLogo`, the P tile on Settings) and `ParkAndRideMateLogo` (the two mates in `assets/images/park_and_ride_mate_icon.png`, drawn on `brandBlue` so it needs no tile, left of the title texts on Home, which read "Park&Ride" over "MATE" cut out of an amber pill in `brandNavy`, as the brand blue is too light for small text there; the title is one semantics label, "Park and Ride Mate"; the icon's background must stay exactly `brandBlue`, which a test checks), the snack bar warnings and `SlidingPages`.
 - `lib/models/car_park.dart` — `CarPark` parsing and availability rules.
 - `lib/services/car_park_api.dart` — one request to `/v1/carpark/full-list`, limited to 20 seconds; drops facilities with no spaces.
 - `lib/services/location_service.dart` — device position through `geolocator`, with a 15 second limit.
@@ -53,7 +53,7 @@ State is held in `StatefulWidget`s, with two `ChangeNotifier`s owned by `MainScr
 - Occupancy may be unknown (`occupied` and `available` are null). Never treat it as zero.
 - `SpaceLevel` (green above 50% free, red below 10%, orange between) drives the card colours and labels. `Availability` follows the TfNSW formula and tells "Full" from "Almost Full".
 - When height is short, only the search box stays fixed and everything else scrolls. The footnote sits at the bottom of Home and Favourites, and scrolls with the cards on a short page (`isShortPage`).
-- The search box hint is "Search suburb" (requested wording), although car park names are searchable too.
+- The search box hint is just "Search" (requested wording), although suburbs and car park names are both searchable. The Home summary reads "3 car parks within 20 km" (no "of you", also requested); with an old position it says "of your last known location".
 - Switching pages keeps each page's search and scroll position, but abandons a half-typed search. Hidden pages do not animate or respond to status bar taps or keyboard scrolling.
 - Back returns to Home before it leaves the app.
 - Changing pages slides them in the order of the navigation bar; there is no swipe gesture. A page being left cannot be used, a card held on it is put back, and with Reduce Motion on the pages change at once.
