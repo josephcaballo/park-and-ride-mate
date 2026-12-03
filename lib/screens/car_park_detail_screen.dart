@@ -69,6 +69,9 @@ class CarParkDetailScreen extends StatefulWidget {
 }
 
 class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
+  /// Whether the choice of map app is on screen.
+  bool _choosingMap = false;
+
   late Future<BusyTimes> _busyTimes;
 
   /// Whether the busy times could not be loaded, or have days missing, so that
@@ -171,13 +174,54 @@ class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
     }
   }
 
+  /// Asks which app to use, then opens the car park's location in it.
   Future<void> _openInMaps() async {
-    final c = _carPark;
-    final link = Uri.https('www.google.com', '/maps/search/', {
-      'api': '1',
-      'query': '${c.latitude},${c.longitude}',
-    });
+    // One choice at a time, whatever the taps.
+    if (_choosingMap) return;
+    _choosingMap = true;
     final messenger = ScaffoldMessenger.of(context);
+    final MapApp? app;
+    try {
+      app = await showModalBottomSheet<MapApp>(
+        context: context,
+        showDragHandle: true,
+        builder: (context) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      'Open the car park in',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                ),
+              ),
+              for (final app in MapApp.values)
+                ListTile(
+                  leading: Icon(app.icon),
+                  title: Text(app.label),
+                  onTap: () => Navigator.pop(context, app),
+                ),
+            ],
+          ),
+        ),
+      );
+    } finally {
+      _choosingMap = false;
+    }
+    if (app == null || !mounted) return;
+    // As it is now: a refresh may have come while the choice was being made.
+    final c = _carPark;
+    final lat = c.latitude;
+    final lng = c.longitude;
+    if (lat == null || lng == null) return;
+    final link = app.link(lat, lng);
     var opened = false;
     try {
       opened = await (widget.openLink ?? (link) => launchUrl(link))(link);
@@ -316,6 +360,31 @@ class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
     final lng = _carPark.longitude;
     if (origin == null || lat == null || lng == null) return null;
     return Geolocator.distanceBetween(origin.lat, origin.lng, lat, lng);
+  }
+}
+
+/// The apps that "Open in Maps" offers. Both are web links, which open the app
+/// if it is installed and the website if not.
+enum MapApp {
+  google('Google Maps', Icons.map_outlined),
+  waze('Waze', Icons.directions_car_outlined);
+
+  const MapApp(this.label, this.icon);
+
+  final String label;
+  final IconData icon;
+
+  /// Both show the car park, and neither starts a journey. The coordinates are
+  /// written in full, as a very small one would otherwise print as "1.0e-7".
+  Uri link(double lat, double lng) {
+    final point = '${lat.toStringAsFixed(6)},${lng.toStringAsFixed(6)}';
+    return switch (this) {
+      google => Uri.https('www.google.com', '/maps/search/', {
+        'api': '1',
+        'query': point,
+      }),
+      waze => Uri.https('waze.com', '/ul', {'ll': point}),
+    };
   }
 }
 

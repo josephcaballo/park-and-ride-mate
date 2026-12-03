@@ -19,6 +19,9 @@ South Wales, using live data from the Transport for NSW (TfNSW) Car Park API.
   (from the latest reading of that weekday, within the past 7 days). The map is OpenStreetMap, which is sent the
   car park's position, not yours. Busy times come from the Car Park API's
   history, one request per day, and are not shown if it cannot be loaded.
+  "Open in Maps" asks whether to open the car park in Google Maps or Waze
+  (the app if installed, otherwise the website); only the car park's position
+  is sent.
 - **Refresh:** pull down on the list or tap the refresh button (the details
   page has one too, which also measures the distance again). The cards stay
   on screen while new data loads, and if it fails, with an offer to retry. A
