@@ -2994,6 +2994,49 @@ void main() {
       expect(find.text('10'), findsOneWidget);
     });
 
+    testWidgets('a refresh tries again for busy times that could not be loaded',
+        (tester) async {
+      var historyWorks = false;
+      tester.view.physicalSize = const Size(800, 2600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final client = MockClient((request) async {
+        if (request.url.path.contains('history')) {
+          return historyWorks
+              ? http.Response(history(request.url.queryParameters['eventdate']!), 200)
+              : http.Response('no', 500);
+        }
+        return http.Response(jsonEncode(facilities), 200);
+      });
+      await tester.pumpWidget(MaterialApp(
+        home: MainScreen(
+          themeSetting: ThemeSetting(),
+          api: CarParkApi(client: client, apiKey: 'test'),
+          locationService: _FakeLocation(),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      await openHills(tester);
+      expect(find.textContaining('Busy times are not available'), findsOneWidget);
+
+      historyWorks = true;
+      await tester.tap(find.byTooltip('Refresh'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Busy times are not available'), findsNothing);
+      expect(find.byType(BusyBars), findsOneWidget);
+    });
+
+    testWidgets('a refresh leaves busy times that loaded as they are', (tester) async {
+      final requests = <String>[];
+      await pump(tester, requests: requests);
+      await openHills(tester);
+      final before = requests.where((r) => r.contains('history')).length;
+      await tester.tap(find.byTooltip('Refresh'));
+      await tester.pumpAndSettle();
+      expect(requests.where((r) => r.contains('history')).length, before);
+      expect(find.byType(BusyBars), findsOneWidget);
+    });
+
     testWidgets('the refresh button reads the car park again', (tester) async {
       var occupied = '50';
       final gate = Completer<void>();

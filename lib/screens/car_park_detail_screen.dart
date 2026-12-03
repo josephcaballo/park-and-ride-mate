@@ -71,6 +71,9 @@ class CarParkDetailScreen extends StatefulWidget {
 class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
   late Future<BusyTimes> _busyTimes;
 
+  /// Whether the busy times could not be loaded, so that a refresh tries again.
+  bool _busyTimesFailed = false;
+
   LatLng? _origin;
   String? _locationError;
   bool _locating = false;
@@ -119,6 +122,9 @@ class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
     // Not over a lookup that is still running, which would end the other's
     // wait too soon.
     if (!_locating) _locate(askPermission: false);
+    // The graphs too, if they could not be loaded. Otherwise they are kept, as
+    // asking again would not change them.
+    if (_busyTimesFailed) setState(_loadBusyTimes);
   }
 
   @override
@@ -134,8 +140,10 @@ class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
     // A refresh may have been started just before the page opened.
     widget.feed.addListener(_follow);
     final request = widget.feed.latest;
-    if (widget.feed.isLoading) _refreshing = request;
-    _whenDone(request);
+    if (widget.feed.isLoading) {
+      _refreshing = request;
+      _whenDone(request);
+    }
     _loadBusyTimes();
     // A position is already known, but may be old; the one found is used when
     // it comes, and a failure then does not hide the known one.
@@ -145,8 +153,14 @@ class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
   void _loadBusyTimes() {
     // A failure is shown by the FutureBuilder, which may not be listening yet.
     // Stopped if the page is left, so as not to spend requests on it.
+    _busyTimesFailed = false;
     _busyTimes = widget.feed.busyTimes(_carPark, isCancelled: () => !mounted)
-      ..ignore();
+      ..then(
+        (_) {},
+        onError: (_) {
+          _busyTimesFailed = true;
+        },
+      );
   }
 
   Future<void> _locate({required bool askPermission}) async {
@@ -233,7 +247,6 @@ class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
                             dimension: 24,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              semanticsLabel: 'Refreshing',
                             ),
                           ),
                   ),
