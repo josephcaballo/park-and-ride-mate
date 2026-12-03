@@ -11,10 +11,20 @@ class LocationLookup {
 
   final LocationService _service;
   Future<LocationResult>? _inFlight;
+  bool _mayPrompt = false;
 
-  /// The position, or why it is not available. Never throws.
-  Future<LocationResult> find({bool askPermission = true}) =>
-      _inFlight ??= _look(askPermission).whenComplete(() => _inFlight = null);
+  /// The position, or why it is not available. Never throws. A request that
+  /// may [askPermission] does not share one that may not, which would leave it
+  /// without the prompt; it follows that one instead.
+  Future<LocationResult> find({bool askPermission = true}) {
+    final running = _inFlight;
+    if (running == null) {
+      _mayPrompt = askPermission;
+      return _inFlight = _look(askPermission).whenComplete(() => _inFlight = null);
+    }
+    if (_mayPrompt || !askPermission) return running;
+    return running.then((_) => find(askPermission: true));
+  }
 
   Future<LocationResult> _look(bool askPermission) async {
     try {

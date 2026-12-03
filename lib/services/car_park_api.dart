@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 
 import '../models/busy_times.dart';
 import '../models/car_park.dart';
+import '../nsw_time.dart';
 
 class CarParkApiException implements Exception {
   CarParkApiException(this.message);
@@ -43,6 +44,10 @@ class CarParkApi {
 
   /// How long to wait for each day of history, of which there are several.
   static const _historyTimeLimit = Duration(seconds: 10);
+
+  /// How long to go on asking for more days of history. What has come by then
+  /// is used.
+  static const _historyBudget = Duration(seconds: 20);
 
   final http.Client _client;
   final String _apiKey;
@@ -122,25 +127,28 @@ class CarParkApi {
   /// The readings for each of the last [days] days before [today], one request
   /// at a time to stay within the API's rate limit. If the first request fails
   /// the history is taken to be unavailable; a later day that fails is skipped.
-  /// Stops with an exception once [isCancelled] says the answer is not wanted.
+  /// After [budget] no more days are asked for. Stops with an exception once
+  /// [isCancelled] says the answer is not wanted. [today] is the date in New
+  /// South Wales, where the readings are from.
   Future<List<OccupancyReading>> fetchRecentHistory(
     String facilityId, {
     int days = 7,
     DateTime? today,
     bool Function()? isCancelled,
+    Duration budget = _historyBudget,
   }) async {
-    final start = today ?? DateTime.now();
+    final start = today ?? nswTime();
+    final clock = Stopwatch()..start();
     final readings = <OccupancyReading>[];
     for (var back = 1; back <= days; back++) {
       if (isCancelled?.call() ?? false) {
         throw CarParkApiException('The history is no longer needed.');
       }
+      if (back > 1 && clock.elapsed >= budget) break;
       final day = DateTime(start.year, start.month, start.day - back);
       try {
         readings.addAll(await fetchHistory(facilityId, day));
       } on CarParkApiException {
-        if (back == 1) rethrow;
-      } on FormatException {
         if (back == 1) rethrow;
       }
     }

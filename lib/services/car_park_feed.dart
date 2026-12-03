@@ -11,9 +11,6 @@ class CarParkFeed extends ChangeNotifier {
 
   final CarParkApi _api;
 
-  /// For requests about one car park, such as its history.
-  CarParkApi get api => _api;
-
   Future<List<CarPark>>? _latest;
   List<CarPark>? _lastData;
 

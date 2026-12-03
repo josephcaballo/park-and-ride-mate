@@ -128,7 +128,8 @@ Android and iOS.
   a live key. If it differs, the graphs show "not available" until
   `CarParkApi.fetchHistory` and `parseHistory` are adjusted.
 - The map uses OpenStreetMap's public tile server, meant for light use. Use a
-  tile provider with a key before a wide release.
+  tile provider with a key before a wide release. Its User-Agent carries the
+  placeholder app id and feedback address, which need the real ones.
 - Distances are straight-line, not driving distance. Travel time is currently
   disabled.
 - The car park data has no separate figure for accessible (disabled) parking.

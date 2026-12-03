@@ -8,12 +8,14 @@ import '../brand.dart';
 import '../format.dart';
 import '../models/busy_times.dart';
 import '../models/car_park.dart';
+import '../nsw_time.dart';
 import '../services/car_park_feed.dart';
 import '../services/location_lookup.dart';
 import '../services/location_service.dart';
 import '../widgets/busy_bars.dart';
 import '../widgets/car_park_card.dart';
 import '../widgets/warnings.dart';
+import 'settings_screen.dart' show feedbackEmail;
 
 /// Shows [carPark] on a page of its own.
 Future<void> showCarParkDetails(
@@ -73,12 +75,38 @@ class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
   String? _locationError;
   bool _locating = false;
 
-  CarPark get _carPark => widget.carPark;
+  /// The car park as last read: the one opened, until a refresh has newer data.
+  CarPark get _carPark {
+    final latest = widget.feed.lastData;
+    if (latest != null) {
+      for (final c in latest) {
+        if (c.facilityId == widget.carPark.facilityId) return c;
+      }
+    }
+    return widget.carPark;
+  }
+
+  /// Shows the new readings once a refresh, started anywhere, has them.
+  void _follow() {
+    final request = widget.feed.latest;
+    request.then((_) {
+      if (mounted && identical(request, widget.feed.latest)) setState(() {});
+    }, onError: (_) {});
+  }
+
+  @override
+  void dispose() {
+    widget.feed.removeListener(_follow);
+    super.dispose();
+  }
 
   @override
   void initState() {
     super.initState();
     _origin = widget.origin;
+    // A refresh may have been started just before the page opened.
+    widget.feed.addListener(_follow);
+    _follow();
     _loadBusyTimes();
     // A position is already known, but may be old; the one found is used when
     // it comes, and a failure then does not hide the known one.
@@ -276,6 +304,11 @@ class _MapView extends StatelessWidget {
                               'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                           userAgentPackageName:
                               'com.example.peak_to_park_n_ride',
+                          // OpenStreetMap asks for a User-Agent that says who is
+                          // asking, and how to reach them.
+                          tileProvider: NetworkTileProvider(
+                            headers: {'User-Agent': 'PeakToParkNRide/1.0 ($feedbackEmail)'},
+                          ),
                         ),
                         MarkerLayer(
                           markers: [
@@ -493,7 +526,7 @@ class _BusyTimesView extends StatelessWidget {
                 _ => '${h % 12}${h < 12 ? 'am' : 'pm'}',
               },
     ];
-    final today = DateTime.now().weekday - DateTime.monday;
+    final today = nswTime().weekday - DateTime.monday;
 
     Widget section(String title, Widget chart) => Padding(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),

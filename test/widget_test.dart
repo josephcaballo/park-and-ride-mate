@@ -16,8 +16,10 @@ import 'package:shared_preferences_platform_interface/shared_preferences_async_p
 
 import 'package:peak_to_park_n_ride/brand.dart';
 import 'package:peak_to_park_n_ride/main.dart';
+import 'package:peak_to_park_n_ride/format.dart';
 import 'package:peak_to_park_n_ride/models/busy_times.dart';
 import 'package:peak_to_park_n_ride/models/car_park.dart';
+import 'package:peak_to_park_n_ride/nsw_time.dart';
 import 'package:peak_to_park_n_ride/screens/car_park_screen.dart';
 import 'package:peak_to_park_n_ride/screens/main_screen.dart';
 import 'package:peak_to_park_n_ride/screens/settings_screen.dart';
@@ -2820,6 +2822,39 @@ void main() {
       expect(requests, hasLength(1));
     });
 
+    testWidgets('the details follow a refresh', (tester) async {
+      var occupied = '50';
+      final client = MockClient((request) async {
+        if (request.url.path.contains('history')) {
+          return http.Response(history(request.url.queryParameters['eventdate']!), 200);
+        }
+        return http.Response(
+          jsonEncode([_facility('1', 'Hills Showground', 'Castle Hill', '200', occupied)]),
+          200,
+        );
+      });
+      tester.view.physicalSize = const Size(800, 2600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+        home: MainScreen(
+          themeSetting: ThemeSetting(),
+          api: CarParkApi(client: client, apiKey: 'test'),
+          locationService: _FakeLocation(),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      await openHills(tester);
+      expect(find.text('150'), findsOneWidget);
+
+      // Home refreshes while the details are open, as a retry or return would.
+      occupied = '190';
+      tester.widget<CarParkScreen>(find.byType(CarParkScreen, skipOffstage: false)).feed!.refresh();
+      await tester.pumpAndSettle();
+      expect(find.text('10'), findsOneWidget);
+      expect(find.text('150'), findsNothing);
+    });
+
     testWidgets('the map leaves touches to the page', (tester) async {
       await pump(tester);
       await openHills(tester);
@@ -2914,6 +2949,87 @@ void main() {
         expect(readings.single.time, DateTime(2024, 11, 25, 8));
       }
       expect(() => CarParkApi.parseHistory('3'), throwsFormatException);
+    });
+
+    test('a request that may prompt waits for one that may not', () async {
+      final location = _SlowLocation();
+      final lookup = LocationLookup(location);
+      final quiet = lookup.find(askPermission: false);
+      final prompting = lookup.find();
+      expect(location.requests, 1);
+
+      location._answer.complete((lat: -33.8, lng: 151.0));
+      // The next request is to be answered separately.
+      location._answer = Completer();
+      await quiet;
+      await Future<void>.delayed(Duration.zero);
+      // Now it has its own request, which may prompt.
+      expect(location.requests, 2);
+      location._answer.complete((lat: -33.9, lng: 151.1));
+      expect((await prompting).origin, (lat: -33.9, lng: 151.1));
+    });
+
+    test('a distance just under a kilometre is not "1000 m"', () {
+      expect(formatDistance(850), '850 m');
+      expect(formatDistance(999.4), '999 m');
+      expect(formatDistance(999.7), '1.0 km');
+      expect(formatDistance(12345), '12.3 km');
+    });
+
+    test('NSW time is ten hours ahead, and eleven in daylight saving', () {
+      expect(nswTime(DateTime.utc(2024, 7, 1, 0)), DateTime(2024, 7, 1, 10));
+      expect(nswTime(DateTime.utc(2024, 12, 1, 23)), DateTime(2024, 12, 2, 10));
+      // Daylight saving began at 2 am on Sunday 6 October 2024.
+      expect(nswTime(DateTime.utc(2024, 10, 5, 15, 59)), DateTime(2024, 10, 6, 1, 59));
+      expect(nswTime(DateTime.utc(2024, 10, 5, 16)), DateTime(2024, 10, 6, 3));
+      // It ended at 3 am (daylight time) on Sunday 6 April 2025.
+      expect(nswTime(DateTime.utc(2025, 4, 5, 15, 59)), DateTime(2025, 4, 6, 2, 59));
+      expect(nswTime(DateTime.utc(2025, 4, 5, 16)), DateTime(2025, 4, 6, 2));
+      // Not tied to the year's start.
+      expect(nswTime(DateTime.utc(2024, 12, 31, 14, 30)), DateTime(2025, 1, 1, 1, 30));
+    });
+
+    test('history stops asking for more days once the budget is used', () async {
+      var calls = 0;
+      final api = CarParkApi(
+        apiKey: 'test',
+        client: MockClient((request) async {
+          calls++;
+          return http.Response(
+            jsonEncode([
+              {
+                'MessageDate': '2024-11-25T08:00:00',
+                'occupancy': {'total': '5'},
+              },
+            ]),
+            200,
+          );
+        }),
+      );
+      final readings = await api.fetchRecentHistory('1', budget: Duration.zero);
+      expect(calls, 1);
+      expect(readings, hasLength(1));
+    });
+
+    test('history asks for the days before the date in NSW', () async {
+      final dates = <String>[];
+      final api = CarParkApi(
+        apiKey: 'test',
+        client: MockClient((request) async {
+          dates.add(request.url.queryParameters['eventdate']!);
+          return http.Response(
+            jsonEncode([
+              {
+                'MessageDate': '2024-11-25T08:00:00',
+                'occupancy': {'total': '5'},
+              },
+            ]),
+            200,
+          );
+        }),
+      );
+      await api.fetchRecentHistory('1', days: 3, today: DateTime(2024, 3, 2));
+      expect(dates, ['2024-03-01', '2024-02-29', '2024-02-28']);
     });
 
     test('a reading on its own is read', () {
