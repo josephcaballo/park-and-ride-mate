@@ -14,7 +14,7 @@ import '../services/route_service.dart';
 import '../widgets/car_park_card.dart';
 import '../widgets/car_parks_view.dart';
 import 'car_park_detail_screen.dart';
-import '../widgets/park_and_ride_logo.dart';
+import '../widgets/park_and_ride_mate_logo.dart';
 import '../widgets/sliding_pages.dart';
 
 class CarParkScreen extends StatefulWidget {
@@ -232,7 +232,7 @@ class _CarParkScreenState extends State<CarParkScreen> {
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const ParkAndRideLogo(),
+            const ParkAndRideMateLogo(),
             const SizedBox(width: 12),
             Flexible(
               child: Column(
@@ -253,13 +253,27 @@ class _CarParkScreenState extends State<CarParkScreen> {
                       ],
                     ),
                   ),
-                  Text(
-                    'AVAILABILITY',
-                    style: TextStyle(
-                      fontSize: 11,
-                      letterSpacing: 2,
-                      fontWeight: FontWeight.w500,
-                      color: Colors.white.withValues(alpha: 0.8),
+                  // An amber pill with the word cut out of it in the app bar's blue,
+                  // as in the Park&Ride Mate picture.
+                  const SizedBox(height: 2),
+                  DecoratedBox(
+                    key: const ValueKey('mate-pill'),
+                    decoration: BoxDecoration(
+                      color: brandAccent,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 10, vertical: 1),
+                      child: Text(
+                        'MATE',
+                        style: TextStyle(
+                          fontSize: 12,
+                          letterSpacing: 1.5,
+                          fontWeight: FontWeight.w800,
+                          height: 1.25,
+                          color: brandBlue,
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -311,12 +325,13 @@ class _CarParkScreenState extends State<CarParkScreen> {
             : 'Finding your location…';
     // Set when the latest attempt failed but an earlier position is in use.
     final stale = _origin != null && _locationError != null;
-    final from = stale ? 'your last known location' : 'you';
+    // Plainly "within 20 km" when the position is current; the old one is said.
+    final from = stale ? ' of your last known location' : '';
     final nearby = switch (visible.length) {
-      0 => 'No car parks within $_radiusKm km of $from. '
+      0 => 'No car parks within $_radiusKm km$from. '
           'Search for a suburb or car park to see others.',
-      1 => '1 car park within $_radiusKm km of $from',
-      final count => '$count car parks within $_radiusKm km of $from',
+      1 => '1 car park within $_radiusKm km$from',
+      final count => '$count car parks within $_radiusKm km$from',
     };
     // Only shown while nothing is searched for.
     final summary = _origin == null
@@ -349,7 +364,7 @@ class _CarParkScreenState extends State<CarParkScreen> {
               child: _SearchField(
                 names: names,
                 selected: search,
-                hintText: 'Search suburb',
+                hintText: 'Search',
                 onChanged: _select,
               ),
             ),

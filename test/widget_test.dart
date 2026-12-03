@@ -30,6 +30,7 @@ import 'package:peak_to_park_n_ride/services/location_service.dart';
 import 'package:peak_to_park_n_ride/services/route_service.dart';
 import 'package:peak_to_park_n_ride/services/theme_setting.dart';
 import 'package:peak_to_park_n_ride/widgets/busy_bars.dart';
+import 'package:peak_to_park_n_ride/widgets/park_and_ride_mate_logo.dart';
 import 'package:peak_to_park_n_ride/widgets/car_park_card.dart';
 import 'package:peak_to_park_n_ride/widgets/sliding_pages.dart';
 
@@ -330,7 +331,7 @@ void main() {
       _facility('3', 'Schofields', 'Schofields', '100', '3'),
     ]);
 
-    const summary = '3 car parks within 20 km of you';
+    const summary = '3 car parks within 20 km';
     final field = find.byType(TextField);
     String text() => tester.widget<TextField>(field).controller!.text;
 
@@ -471,6 +472,42 @@ void main() {
     );
   });
 
+  testWidgets('the search box says just "Search", and the summary does not say "of you"',
+      (tester) async {
+    await _pumpScreen(tester, [
+      _facility('1', 'Hornsby', 'Hornsby', '100', '1'),
+    ]);
+    expect(find.text('Search'), findsOneWidget);
+    expect(find.text('Search suburb'), findsNothing);
+    expect(find.text('1 car park within 20 km'), findsOneWidget);
+    expect(find.textContaining('of you'), findsNothing);
+  });
+
+  testWidgets('the Home title has the Park&Ride Mate picture to the left of its texts',
+      (tester) async {
+    await _pumpScreen(tester, [
+      _facility('1', 'Hornsby', 'Hornsby', '100', '1'),
+    ]);
+    final picture = find.byType(ParkAndRideMateLogo);
+    expect(picture, findsOneWidget);
+    expect(tester.takeException(), isNull);
+    final image = tester.widget<Image>(find.descendant(of: picture, matching: find.byType(Image)));
+    expect((image.image as AssetImage).assetName, 'assets/images/park_and_ride_mate_icon.png');
+    // Left of the texts, and level with them.
+    final texts = find.text('MATE');
+    expect(find.text('AVAILABILITY'), findsNothing);
+    // "MATE" is cut out of an amber pill, in the app bar's blue.
+    final pill = find.byKey(const ValueKey('mate-pill'));
+    expect(pill, findsOneWidget);
+    expect(find.descendant(of: pill, matching: find.text('MATE')), findsOneWidget);
+    final decoration = tester.widget<DecoratedBox>(pill).decoration as BoxDecoration;
+    expect(decoration.color, brandAccent);
+    expect(tester.widget<Text>(find.text('MATE')).style?.color, brandBlue);
+    expect(find.textContaining('Park', findRichText: true), findsWidgets);
+    expect(tester.getTopRight(picture).dx, lessThan(tester.getTopLeft(texts).dx));
+    expect(tester.getCenter(picture).dy, closeTo(tester.getCenter(texts).dy, 20));
+  });
+
   testWidgets('a reading from today shows the time only', (tester) async {
     final now = nswTime();
     final today = DateTime(now.year, now.month, now.day, 18, 6);
@@ -504,7 +541,7 @@ void main() {
       _facility('2', 'Outside', 'Outside', '100', '1', latitude: '-33.61', longitude: '151.0'),
       _facility('3', 'Nowhere', 'Nowhere', '100', '1', latitude: '', longitude: ''),
     ]);
-    const summary = '1 car park within 20 km of you';
+    const summary = '1 car park within 20 km';
 
     expect(find.byType(Card), findsOneWidget);
     expect(find.widgetWithText(Card, 'Inside'), findsOneWidget);
@@ -538,7 +575,7 @@ void main() {
       _facility('1', 'Kiama', 'Kiama', '42', '6', latitude: '-34.67', longitude: '150.85'),
     ]);
 
-    expect(find.textContaining('No car parks within 20 km of you.'), findsOneWidget);
+    expect(find.textContaining('No car parks within 20 km.'), findsOneWidget);
     expect(find.byType(Card), findsNothing);
 
     await _pick(tester, 'Kiama');
@@ -1926,36 +1963,36 @@ void main() {
 
       // To a page further along: it comes from the right.
       await startOpening(tester, 'Favourites');
-      expect(left(tester, 'AVAILABILITY'), inExclusiveRange(-width, 0));
+      expect(left(tester, 'MATE'), inExclusiveRange(-width, 0));
       expect(left(tester, 'Favourites'), inExclusiveRange(0, width));
       // The two stay side by side.
       expect(
-        left(tester, 'Favourites') - left(tester, 'AVAILABILITY'),
+        left(tester, 'Favourites') - left(tester, 'MATE'),
         moreOrLessEquals(width),
       );
       await tester.pumpAndSettle();
       expect(left(tester, 'Favourites'), 0);
-      expect(find.text('AVAILABILITY'), findsNothing);
+      expect(find.text('MATE'), findsNothing);
 
       // And back from the left.
       await startOpening(tester, 'Home');
-      expect(left(tester, 'AVAILABILITY'), inExclusiveRange(-width, 0));
+      expect(left(tester, 'MATE'), inExclusiveRange(-width, 0));
       expect(left(tester, 'Favourites'), inExclusiveRange(0, width));
       await tester.pumpAndSettle();
-      expect(left(tester, 'AVAILABILITY'), 0);
+      expect(left(tester, 'MATE'), 0);
       expect(find.widgetWithText(AppBar, 'Favourites'), findsNothing);
     });
 
     testWidgets('changing course part way carries on from there', (tester) async {
       await _pumpMain(tester, facilities);
       await startOpening(tester, 'Favourites');
-      final before = left(tester, 'AVAILABILITY');
+      final before = left(tester, 'MATE');
 
       await tester.tap(find.widgetWithText(NavigationDestination, 'Home'));
       await tester.pump();
-      expect(left(tester, 'AVAILABILITY'), moreOrLessEquals(before, epsilon: 1));
+      expect(left(tester, 'MATE'), moreOrLessEquals(before, epsilon: 1));
       await tester.pumpAndSettle();
-      expect(left(tester, 'AVAILABILITY'), 0);
+      expect(left(tester, 'MATE'), 0);
       expect(tester.takeException(), isNull);
     });
 
@@ -2042,14 +2079,14 @@ void main() {
       await tester.tap(find.widgetWithText(NavigationDestination, 'Favourites'));
       await tester.pump();
       // No time has passed, and nothing is part way across.
-      expect(find.text('AVAILABILITY'), findsNothing);
+      expect(find.text('MATE'), findsNothing);
       expect(tester.getTopLeft(find.widgetWithText(AppBar, 'Favourites')).dx, 0);
 
       await tester.tap(find.widgetWithText(NavigationDestination, 'Home'));
       await tester.pump();
       expect(find.widgetWithText(AppBar, 'Favourites'), findsNothing);
       expect(tester.getTopLeft(find.byType(AppBar)).dx, 0);
-      expect(find.text('AVAILABILITY'), findsOneWidget);
+      expect(find.text('MATE'), findsOneWidget);
     });
   });
 
@@ -2549,7 +2586,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.widgetWithText(Card, 'Kiama'), findsOneWidget);
     expect(find.widgetWithText(Card, 'Hornsby'), findsNothing);
-    expect(find.text('1 car park within 20 km of you'), findsOneWidget);
+    expect(find.text('1 car park within 20 km'), findsOneWidget);
 
     // A failed pull to refresh keeps what the last position showed.
     location.error = LocationException('Location services are turned off.');
