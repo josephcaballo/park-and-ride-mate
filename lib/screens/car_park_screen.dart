@@ -229,57 +229,64 @@ class _CarParkScreenState extends State<CarParkScreen> {
           preferredSize: Size.fromHeight(3),
           child: ColoredBox(color: brandAccent, child: SizedBox(height: 3, width: double.infinity)),
         ),
-        title: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const ParkAndRideMateLogo(),
-            const SizedBox(width: 12),
-            Flexible(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text.rich(
-                    TextSpan(
-                      style: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
-                        height: 1.1,
+        // Read as the app's name, not as "Park", "Ride" and "MATE" in pieces.
+        title: Semantics(
+          header: true,
+          label: 'Park and Ride Mate',
+          excludeSemantics: true,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const ParkAndRideMateLogo(),
+              const SizedBox(width: 12),
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text.rich(
+                      TextSpan(
+                        style: const TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                          height: 1.1,
+                        ),
+                        children: const [
+                          TextSpan(text: 'Park'),
+                          TextSpan(text: '&', style: TextStyle(color: brandAccent)),
+                          TextSpan(text: 'Ride'),
+                        ],
                       ),
-                      children: const [
-                        TextSpan(text: 'Park'),
-                        TextSpan(text: '&', style: TextStyle(color: brandAccent)),
-                        TextSpan(text: 'Ride'),
-                      ],
                     ),
-                  ),
-                  // An amber pill with the word cut out of it in the app bar's blue,
-                  // as in the Park&Ride Mate picture.
-                  const SizedBox(height: 2),
-                  DecoratedBox(
-                    key: const ValueKey('mate-pill'),
-                    decoration: BoxDecoration(
-                      color: brandAccent,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 10, vertical: 1),
-                      child: Text(
-                        'MATE',
-                        style: TextStyle(
-                          fontSize: 12,
-                          letterSpacing: 1.5,
-                          fontWeight: FontWeight.w800,
-                          height: 1.25,
-                          color: brandBlue,
+                    // An amber pill with the word cut out of it in navy, as in the
+                    // Park&Ride Mate picture. Navy, as the brand blue is too light
+                    // for small text on the amber.
+                    const SizedBox(height: 2),
+                    DecoratedBox(
+                      key: const ValueKey('mate-pill'),
+                      decoration: BoxDecoration(
+                        color: brandAccent,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 10, vertical: 1),
+                        child: Text(
+                          'MATE',
+                          style: TextStyle(
+                            fontSize: 12,
+                            letterSpacing: 1.5,
+                            fontWeight: FontWeight.w800,
+                            height: 1.25,
+                            color: brandNavy,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
         actions: [
           IconButton(

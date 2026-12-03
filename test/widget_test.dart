@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -483,29 +484,102 @@ void main() {
     expect(find.textContaining('of you'), findsNothing);
   });
 
-  testWidgets('the Home title has the Park&Ride Mate picture to the left of its texts',
-      (tester) async {
-    await _pumpScreen(tester, [
-      _facility('1', 'Hornsby', 'Hornsby', '100', '1'),
-    ]);
-    final picture = find.byType(ParkAndRideMateLogo);
-    expect(picture, findsOneWidget);
-    expect(tester.takeException(), isNull);
-    final image = tester.widget<Image>(find.descendant(of: picture, matching: find.byType(Image)));
-    expect((image.image as AssetImage).assetName, 'assets/images/park_and_ride_mate_icon.png');
-    // Left of the texts, and level with them.
-    final texts = find.text('MATE');
-    expect(find.text('AVAILABILITY'), findsNothing);
-    // "MATE" is cut out of an amber pill, in the app bar's blue.
-    final pill = find.byKey(const ValueKey('mate-pill'));
-    expect(pill, findsOneWidget);
-    expect(find.descendant(of: pill, matching: find.text('MATE')), findsOneWidget);
-    final decoration = tester.widget<DecoratedBox>(pill).decoration as BoxDecoration;
-    expect(decoration.color, brandAccent);
-    expect(tester.widget<Text>(find.text('MATE')).style?.color, brandBlue);
-    expect(find.textContaining('Park', findRichText: true), findsWidgets);
-    expect(tester.getTopRight(picture).dx, lessThan(tester.getTopLeft(texts).dx));
-    expect(tester.getCenter(picture).dy, closeTo(tester.getCenter(texts).dy, 20));
+  group('the Home title', () {
+    final facility = _facility('1', 'Hornsby', 'Hornsby', '100', '1');
+    Finder wordmark() => find.byWidgetPredicate(
+          (w) => w is RichText && w.text.toPlainText() == 'Park&Ride',
+        );
+
+    testWidgets('has the picture to the left of its texts, over the MATE pill', (tester) async {
+      await _pumpScreen(tester, [facility]);
+      final picture = find.byType(ParkAndRideMateLogo);
+      final pill = find.byKey(const ValueKey('mate-pill'));
+      expect(picture, findsOneWidget);
+      expect(wordmark(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      final image = tester.widget<Image>(find.descendant(of: picture, matching: find.byType(Image)));
+      expect((image.image as AssetImage).assetName, 'assets/images/park_and_ride_mate_icon.png');
+      expect(find.text('AVAILABILITY'), findsNothing);
+
+      // To the left of both texts, and the texts stacked, left-aligned.
+      expect(tester.getTopRight(picture).dx, lessThan(tester.getTopLeft(wordmark()).dx));
+      expect(tester.getTopRight(picture).dx, lessThan(tester.getTopLeft(pill).dx));
+      expect(tester.getTopLeft(pill).dx, moreOrLessEquals(tester.getTopLeft(wordmark()).dx, epsilon: 1));
+      expect(tester.getTopLeft(pill).dy, greaterThanOrEqualTo(tester.getBottomLeft(wordmark()).dy - 1));
+      // Level with the two texts together.
+      final textsCentre = (tester.getTopLeft(wordmark()).dy + tester.getBottomLeft(pill).dy) / 2;
+      expect(tester.getCenter(picture).dy, closeTo(textsCentre, 3));
+    });
+
+    testWidgets('has MATE cut out of an amber pill that can be read', (tester) async {
+      await _pumpScreen(tester, [facility]);
+      final pill = find.byKey(const ValueKey('mate-pill'));
+      expect(find.descendant(of: pill, matching: find.text('MATE')), findsOneWidget);
+      final decoration = tester.widget<DecoratedBox>(pill).decoration as BoxDecoration;
+      final word = tester.widget<Text>(find.text('MATE')).style!.color!;
+      expect(decoration.color, brandAccent);
+      expect(word, brandNavy);
+
+      double contrast(Color a, Color b) {
+        final light = a.computeLuminance() > b.computeLuminance() ? a : b;
+        final dark = identical(light, a) ? b : a;
+        return (light.computeLuminance() + 0.05) / (dark.computeLuminance() + 0.05);
+      }
+
+      // Small text, so the full AA ratio.
+      expect(contrast(word, decoration.color!), greaterThanOrEqualTo(4.5));
+    });
+
+    testWidgets('is read as one name, with the search box saying what it searches',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      await _pumpScreen(tester, [facility]);
+      expect(find.bySemanticsLabel('Park and Ride Mate'), findsOneWidget);
+      // Not in pieces.
+      expect(find.bySemanticsLabel('MATE'), findsNothing);
+      expect(find.bySemanticsLabel(RegExp('Suburb or car park')), findsWidgets);
+      handle.dispose();
+    });
+
+    for (final scale in [1.5, 2.0, 3.0]) {
+      testWidgets('fits the app bar at text size ${scale}x', (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearAllTestValues);
+        await _pumpScreen(tester, [facility]);
+        expect(tester.takeException(), isNull);
+        final bar = tester.getRect(find.byType(AppBar));
+        expect(tester.getRect(find.byKey(const ValueKey('mate-pill'))).bottom,
+            lessThanOrEqualTo(bar.bottom));
+        expect(tester.getRect(find.byType(ParkAndRideMateLogo)).top,
+            greaterThanOrEqualTo(bar.top));
+      });
+    }
+
+    testWidgets('has a picture whose background is exactly the app bar blue', (tester) async {
+      await tester.runAsync(() async {
+        final data = await rootBundle.load('assets/images/park_and_ride_mate_icon.png');
+        final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
+        final image = (await codec.getNextFrame()).image;
+        final bytes = (await image.toByteData())!;
+        int rgbAt(int x, int y) {
+          final i = (y * image.width + x) * 4;
+          return (bytes.getUint8(i) << 16) | (bytes.getUint8(i + 1) << 8) | bytes.getUint8(i + 2);
+        }
+
+        final blue = brandBlue.toARGB32() & 0xFFFFFF;
+        // The edges, which are all background, so the picture leaves no box.
+        for (final (x, y) in [
+          (0, 0),
+          (image.width - 1, 0),
+          (0, image.height - 1),
+          (image.width - 1, image.height - 1),
+          (image.width ~/ 2, 0),
+          (0, image.height ~/ 2),
+        ]) {
+          expect(rgbAt(x, y), blue, reason: 'at $x,$y');
+        }
+      });
+    });
   });
 
   testWidgets('a reading from today shows the time only', (tester) async {
