@@ -71,12 +71,16 @@ class CarParkDetailScreen extends StatefulWidget {
 class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
   late Future<BusyTimes> _busyTimes;
 
-  /// Whether the busy times could not be loaded, so that a refresh tries again.
-  bool _busyTimesFailed = false;
+  /// Whether the busy times could not be loaded, or have days missing, so that
+  /// a refresh tries again.
+  bool _busyTimesIncomplete = false;
 
   LatLng? _origin;
   String? _locationError;
   bool _locating = false;
+
+  /// A refresh came while the position was being looked up: look again after.
+  bool _locateAgain = false;
 
   /// The car park as last read: the one opened, until a refresh has newer data.
   CarPark get _carPark {
@@ -89,30 +93,10 @@ class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
     return widget.carPark;
   }
 
-  /// The refresh under way that the page is waiting for, if any.
-  Future<List<CarPark>>? _refreshing;
-
-  /// Shows the new readings once a refresh, started anywhere, has them. A
-  /// refresh that starts while the page is open is shown by the button.
-  void _follow() {
-    final request = widget.feed.latest;
-    if (mounted) {
-      setState(() {
-        _refreshing = request;
-      });
-    }
-    _whenDone(request);
-  }
-
-  void _whenDone(Future<List<CarPark>> request) {
-    void done() {
-      if (!mounted || !identical(request, widget.feed.latest)) return;
-      setState(() {
-        _refreshing = null;
-      });
-    }
-
-    request.then((_) => done(), onError: (_) => done());
+  /// A refresh, started anywhere, has begun or ended: shows its readings and
+  /// whether it is under way.
+  void _refreshChanged() {
+    if (mounted) setState(() {});
   }
 
   /// Reads the car park again, and the position for the distance. A failure
@@ -120,16 +104,20 @@ class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
   void _refresh() {
     widget.feed.refresh();
     // Not over a lookup that is still running, which would end the other's
-    // wait too soon.
-    if (!_locating) _locate(askPermission: false);
-    // The graphs too, if they could not be loaded. Otherwise they are kept, as
-    // asking again would not change them.
-    if (_busyTimesFailed) setState(_loadBusyTimes);
+    // wait too soon: the position is looked up again when it is done.
+    if (_locating) {
+      _locateAgain = true;
+    } else {
+      _locate(askPermission: false);
+    }
+    // The graphs too, if they could not be loaded in full. Otherwise they are
+    // kept, as asking again would not change them.
+    if (_busyTimesIncomplete) setState(_loadBusyTimes);
   }
 
   @override
   void dispose() {
-    widget.feed.removeListener(_follow);
+    widget.feed.loading.removeListener(_refreshChanged);
     super.dispose();
   }
 
@@ -137,13 +125,10 @@ class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
   void initState() {
     super.initState();
     _origin = widget.origin;
-    // A refresh may have been started just before the page opened.
-    widget.feed.addListener(_follow);
-    final request = widget.feed.latest;
-    if (widget.feed.isLoading) {
-      _refreshing = request;
-      _whenDone(request);
-    }
+    // A refresh may have been started just before the page opened, and the
+    // first request is made if there has been none.
+    widget.feed.latest.ignore();
+    widget.feed.loading.addListener(_refreshChanged);
     _loadBusyTimes();
     // A position is already known, but may be old; the one found is used when
     // it comes, and a failure then does not hide the known one.
@@ -153,14 +138,18 @@ class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
   void _loadBusyTimes() {
     // A failure is shown by the FutureBuilder, which may not be listening yet.
     // Stopped if the page is left, so as not to spend requests on it.
-    _busyTimesFailed = false;
-    _busyTimes = widget.feed.busyTimes(_carPark, isCancelled: () => !mounted)
-      ..then(
-        (_) {},
-        onError: (_) {
-          _busyTimesFailed = true;
-        },
-      );
+    _busyTimesIncomplete = false;
+    final times = widget.feed.busyTimes(_carPark, isCancelled: () => !mounted);
+    _busyTimes = times;
+    // Only the latest request says whether a refresh should ask again.
+    times.then(
+      (result) {
+        if (identical(times, _busyTimes)) _busyTimesIncomplete = !result.complete;
+      },
+      onError: (_) {
+        if (identical(times, _busyTimes)) _busyTimesIncomplete = true;
+      },
+    );
   }
 
   Future<void> _locate({required bool askPermission}) async {
@@ -176,6 +165,10 @@ class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
       _origin = located.origin ?? _origin;
       _locationError = located.error;
     });
+    if (_locateAgain) {
+      _locateAgain = false;
+      _locate(askPermission: false);
+    }
   }
 
   Future<void> _openInMaps() async {
@@ -239,9 +232,9 @@ class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
                 Semantics(
                   liveRegion: true,
                   child: IconButton(
-                    tooltip: _refreshing == null ? 'Refresh' : 'Refreshing',
-                    onPressed: _refreshing == null ? _refresh : null,
-                    icon: _refreshing == null
+                    tooltip: widget.feed.loading.value ? 'Refreshing' : 'Refresh',
+                    onPressed: widget.feed.loading.value ? null : _refresh,
+                    icon: !widget.feed.loading.value
                         ? const Icon(Icons.refresh)
                         : const SizedBox.square(
                             dimension: 24,

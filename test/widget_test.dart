@@ -3026,6 +3026,83 @@ void main() {
       expect(find.byType(BusyBars), findsOneWidget);
     });
 
+    testWidgets('a refresh fills in busy times that had days missing', (tester) async {
+      var historyCalls = 0;
+      var failThird = true;
+      tester.view.physicalSize = const Size(800, 2600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final client = MockClient((request) async {
+        if (request.url.path.contains('history')) {
+          historyCalls++;
+          if (failThird && historyCalls == 3) return http.Response('no', 500);
+          return http.Response(history(request.url.queryParameters['eventdate']!), 200);
+        }
+        return http.Response(jsonEncode(facilities), 200);
+      });
+      await tester.pumpWidget(MaterialApp(
+        home: MainScreen(
+          themeSetting: ThemeSetting(),
+          api: CarParkApi(client: client, apiKey: 'test'),
+          locationService: _FakeLocation(),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      await openHills(tester);
+      // A graph, with a day missing.
+      expect(find.byType(BusyBars), findsOneWidget);
+      expect(historyCalls, 7);
+
+      failThird = false;
+      await tester.tap(find.byTooltip('Refresh'));
+      await tester.pumpAndSettle();
+      expect(historyCalls, 14);
+
+      // Now it is whole, and a refresh leaves it.
+      await tester.tap(find.byTooltip('Refresh'));
+      await tester.pumpAndSettle();
+      expect(historyCalls, 14);
+    });
+
+    testWidgets('a refresh during the position lookup measures again after it',
+        (tester) async {
+      final location = _SlowLocation();
+      tester.view.physicalSize = const Size(800, 2600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+        home: MainScreen(
+          themeSetting: ThemeSetting(),
+          api: CarParkApi(
+            apiKey: 'test',
+            client: MockClient((request) async => request.url.path.contains('history')
+                ? http.Response(history(request.url.queryParameters['eventdate']!), 200)
+                : http.Response(jsonEncode(facilities), 200)),
+          ),
+          locationService: location,
+        ),
+      ));
+      // The Home page has its position, so that it lists the car park.
+      await tester.pump();
+      await location.succeed(tester);
+
+      // The details ask again, and are still waiting when the button is used.
+      await tester.tap(find.text('Hills Showground'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      final before = location.requests;
+      await tester.tap(find.byTooltip('Refresh'));
+      await tester.pump();
+      // Not over the lookup that is running.
+      expect(location.requests, before);
+
+      await location.succeed(tester);
+      // It looks again once the first is done.
+      expect(location.requests, before + 1);
+      location._answer.complete((lat: -33.8, lng: 151.0));
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('a refresh leaves busy times that loaded as they are', (tester) async {
       final requests = <String>[];
       await pump(tester, requests: requests);
@@ -3131,6 +3208,43 @@ void main() {
       await openHills(tester);
       await tester.scrollUntilVisible(find.byType(TabBar), 200);
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('the feed', () {
+    test('says when it is loading, and only for the latest request', () async {
+      final gates = <Completer<void>>[];
+      final feed = CarParkFeed(CarParkApi(
+        apiKey: 'test',
+        client: MockClient((request) async {
+          final gate = Completer<void>();
+          gates.add(gate);
+          await gate.future;
+          return http.Response(jsonEncode([_facility('1', 'A', 'S', '10', '1')]), 200);
+        }),
+      ));
+      final changes = <bool>[];
+      feed.loading.addListener(() => changes.add(feed.loading.value));
+      expect(feed.loading.value, isFalse);
+
+      feed.latest.ignore();
+      expect(changes, [true]);
+      feed.refresh();
+      expect(changes, [true]);
+      await Future<void>.delayed(Duration.zero);
+      expect(gates, hasLength(2));
+
+      // The first was overtaken, so its answer changes nothing.
+      gates[0].complete();
+      await Future<void>.delayed(Duration.zero);
+      expect(feed.loading.value, isTrue);
+      expect(feed.lastData, isNull);
+
+      gates[1].complete();
+      await Future<void>.delayed(Duration.zero);
+      expect(changes, [true, false]);
+      // The data is there when the listener hears.
+      expect(feed.lastData, isNotNull);
     });
   });
 

@@ -11,7 +11,11 @@ class OccupancyReading {
 /// taken (0 to 1) in each hour of each day of the week. An entry is null where
 /// there were no readings.
 class BusyTimes {
-  const BusyTimes({required this.byWeekdayHour});
+  const BusyTimes({required this.byWeekdayHour, this.complete = true});
+
+  /// False if some days of history could not be read, so asking again may give
+  /// more.
+  final bool complete;
 
   /// 7 rows, from Monday, of 24 entries each, from midnight: how full it is at
   /// each hour of each day of the week.
@@ -19,7 +23,11 @@ class BusyTimes {
 
   bool get hasData => byWeekdayHour.any((day) => day.any((v) => v != null));
 
-  factory BusyTimes.from(Iterable<OccupancyReading> readings, {required int spots}) {
+  factory BusyTimes.from(
+    Iterable<OccupancyReading> readings, {
+    required int spots,
+    bool complete = true,
+  }) {
     final cells = _Averages(7 * 24);
     if (spots > 0) {
       for (final reading in readings) {
@@ -30,6 +38,7 @@ class BusyTimes {
     }
     final all = cells.averages;
     return BusyTimes(
+      complete: complete,
       byWeekdayHour: [for (var d = 0; d < 7; d++) all.sublist(d * 24, d * 24 + 24)],
     );
   }

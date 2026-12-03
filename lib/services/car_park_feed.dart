@@ -13,10 +13,12 @@ class CarParkFeed extends ChangeNotifier {
 
   Future<List<CarPark>>? _latest;
   List<CarPark>? _lastData;
-  bool _loading = false;
+  final _loading = ValueNotifier<bool>(false);
 
-  /// Whether the most recent request is still waiting for its answer.
-  bool get isLoading => _loading;
+  /// Whether the most recent request is still waiting for its answer. Changes
+  /// are told to its listeners, which [CarParkFeed]'s own are not: they hear
+  /// only that a refresh has started.
+  ValueListenable<bool> get loading => _loading;
 
   static const _busyTimesLife = Duration(minutes: 30);
 
@@ -57,7 +59,7 @@ class CarParkFeed extends ChangeNotifier {
         isCancelled: isCancelled,
         onIncomplete: () => complete = false,
       );
-      final times = BusyTimes.from(readings, spots: carPark.spots);
+      final times = BusyTimes.from(readings, spots: carPark.spots, complete: complete);
       if (complete) {
         _busyTimes[carPark.facilityId] = (fetched: DateTime.now(), times: times);
       }
@@ -82,16 +84,16 @@ class CarParkFeed extends ChangeNotifier {
   Future<List<CarPark>> _request() {
     // A failure is shown by the pages, which may not be listening to it yet.
     final request = _api.fetchAll()..ignore();
-    _loading = true;
+    _loading.value = true;
     request.then(
       (carParks) {
-        if (identical(request, _latest)) {
-          _lastData = carParks;
-          _loading = false;
-        }
+        if (!identical(request, _latest)) return;
+        // The data first, so that a listener to [loading] sees it.
+        _lastData = carParks;
+        _loading.value = false;
       },
       onError: (_) {
-        if (identical(request, _latest)) _loading = false;
+        if (identical(request, _latest)) _loading.value = false;
       },
     );
     return request;
