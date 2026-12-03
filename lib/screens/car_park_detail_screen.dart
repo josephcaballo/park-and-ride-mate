@@ -178,13 +178,29 @@ class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
     });
   }
 
+  /// Asks which app to use, then opens the car park's location in it.
   Future<void> _openInMaps() async {
     final c = _carPark;
-    final link = Uri.https('www.google.com', '/maps/search/', {
-      'api': '1',
-      'query': '${c.latitude},${c.longitude}',
-    });
     final messenger = ScaffoldMessenger.of(context);
+    final app = await showModalBottomSheet<_MapApp>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final app in _MapApp.values)
+              ListTile(
+                leading: Icon(app.icon),
+                title: Text(app.label),
+                onTap: () => Navigator.pop(context, app),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (app == null || !mounted) return;
+    final link = app.link(c.latitude!, c.longitude!);
     var opened = false;
     try {
       opened = await (widget.openLink ?? (link) => launchUrl(link))(link);
@@ -324,6 +340,27 @@ class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
     if (origin == null || lat == null || lng == null) return null;
     return Geolocator.distanceBetween(origin.lat, origin.lng, lat, lng);
   }
+}
+
+/// The apps that "Open in Maps" offers. Both are web links, which open the app
+/// if it is installed and the website if not.
+enum _MapApp {
+  google('Google Maps', Icons.map_outlined),
+  waze('Waze', Icons.directions_car_outlined);
+
+  const _MapApp(this.label, this.icon);
+
+  final String label;
+  final IconData icon;
+
+  Uri link(double lat, double lng) => switch (this) {
+    google => Uri.https('www.google.com', '/maps/search/', {
+      'api': '1',
+      'query': '$lat,$lng',
+    }),
+    // Starts navigating to the point once Waze is open.
+    waze => Uri.parse('https://waze.com/ul?ll=$lat,$lng&navigate=yes'),
+  };
 }
 
 class _MapView extends StatefulWidget {

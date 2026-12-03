@@ -2725,7 +2725,7 @@ void main() {
       expect(location.prompts.last, isTrue);
     });
 
-    testWidgets('Open in Maps opens the car park location', (tester) async {
+    testWidgets('Open in Maps offers Google Maps or Waze', (tester) async {
       final opened = <Uri>[];
       await pump(tester, openLink: (uri) async {
         opened.add(uri);
@@ -2734,7 +2734,41 @@ void main() {
       await openHills(tester);
       await tester.tap(find.text('Open in Maps'));
       await tester.pumpAndSettle();
+      expect(find.text('Google Maps'), findsOneWidget);
+      expect(find.text('Waze'), findsOneWidget);
+      // Nothing opens until one is chosen.
+      expect(opened, isEmpty);
+
+      await tester.tap(find.text('Google Maps'));
+      await tester.pumpAndSettle();
+      expect(opened.single.host, 'www.google.com');
       expect(opened.single.queryParameters['query'], '-33.7,150.9');
+      expect(find.text('Waze'), findsNothing);
+
+      await tester.tap(find.text('Open in Maps'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Waze'));
+      await tester.pumpAndSettle();
+      expect(opened, hasLength(2));
+      expect(opened.last.host, 'waze.com');
+      expect(opened.last.queryParameters['ll'], '-33.7,150.9');
+      expect(opened.last.queryParameters['navigate'], 'yes');
+    });
+
+    testWidgets('leaving the choice of map app opens nothing', (tester) async {
+      final opened = <Uri>[];
+      await pump(tester, openLink: (uri) async {
+        opened.add(uri);
+        return true;
+      });
+      await openHills(tester);
+      await tester.tap(find.text('Open in Maps'));
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(find.text('Waze'), findsNothing);
+      expect(opened, isEmpty);
+      expect(find.byType(SnackBar), findsNothing);
     });
 
     testWidgets('a car park with no location has no map or distance', (tester) async {
@@ -2876,6 +2910,8 @@ void main() {
       await pump(tester, openLink: (uri) async => false);
       await openHills(tester);
       await tester.tap(find.text('Open in Maps'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Waze'));
       await tester.pumpAndSettle();
       expect(find.text('Could not open the map.'), findsOneWidget);
       expect(find.byType(SnackBar), findsOneWidget);
