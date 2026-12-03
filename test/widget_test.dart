@@ -24,6 +24,7 @@ import 'package:peak_to_park_n_ride/screens/car_park_screen.dart';
 import 'package:peak_to_park_n_ride/screens/main_screen.dart';
 import 'package:peak_to_park_n_ride/screens/settings_screen.dart';
 import 'package:peak_to_park_n_ride/services/car_park_api.dart';
+import 'package:peak_to_park_n_ride/services/car_park_feed.dart';
 import 'package:peak_to_park_n_ride/services/location_lookup.dart';
 import 'package:peak_to_park_n_ride/services/location_service.dart';
 import 'package:peak_to_park_n_ride/services/route_service.dart';
@@ -3009,6 +3010,34 @@ void main() {
       final readings = await api.fetchRecentHistory('1', budget: Duration.zero);
       expect(calls, 1);
       expect(readings, hasLength(1));
+    });
+
+    test('busy times with days missing are not kept', () async {
+      var calls = 0;
+      var failDay3 = true;
+      final client = MockClient((request) async {
+        calls++;
+        if (failDay3 && calls == 3) return http.Response('no', 500);
+        return http.Response(
+          jsonEncode([
+            {
+              'MessageDate': '2024-11-25T08:00:00',
+              'occupancy': {'total': '5'},
+            },
+          ]),
+          200,
+        );
+      });
+      final feed = CarParkFeed(CarParkApi(client: client, apiKey: 'test'));
+      final carPark = CarPark.fromJson(_facility('1', 'Hills Showground', 'Castle Hill', '200', '50'));
+      await feed.busyTimes(carPark);
+      expect(calls, 7);
+      failDay3 = false;
+      await feed.busyTimes(carPark);
+      // Asked again, and this time kept.
+      expect(calls, 14);
+      await feed.busyTimes(carPark);
+      expect(calls, 14);
     });
 
     test('history asks for the days before the date in NSW', () async {

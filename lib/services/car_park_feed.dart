@@ -19,19 +19,24 @@ class CarParkFeed extends ChangeNotifier {
   final _busyTimes = <String, ({DateTime fetched, BusyTimes times})>{};
 
   /// How busy [carPark] usually is. A recent answer is kept, as it takes
-  /// several requests, and a failure is not kept. [isCancelled] stops the
-  /// requests once the answer is no longer wanted.
+  /// several requests, and a failure is not kept. An answer with days missing
+  /// is not kept either, so that asking again can fill them in. [isCancelled]
+  /// stops the requests once the answer is no longer wanted.
   Future<BusyTimes> busyTimes(CarPark carPark, {bool Function()? isCancelled}) async {
     final kept = _busyTimes[carPark.facilityId];
     if (kept != null && DateTime.now().difference(kept.fetched) < _busyTimesLife) {
       return kept.times;
     }
+    var complete = true;
     final readings = await _api.fetchRecentHistory(
       carPark.facilityId,
       isCancelled: isCancelled,
+      onIncomplete: () => complete = false,
     );
     final times = BusyTimes.from(readings, spots: carPark.spots);
-    _busyTimes[carPark.facilityId] = (fetched: DateTime.now(), times: times);
+    if (complete) {
+      _busyTimes[carPark.facilityId] = (fetched: DateTime.now(), times: times);
+    }
     return times;
   }
 

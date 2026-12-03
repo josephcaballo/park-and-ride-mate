@@ -128,14 +128,16 @@ class CarParkApi {
   /// at a time to stay within the API's rate limit. If the first request fails
   /// the history is taken to be unavailable; a later day that fails is skipped.
   /// After [budget] no more days are asked for. Stops with an exception once
-  /// [isCancelled] says the answer is not wanted. [today] is the date in New
-  /// South Wales, where the readings are from.
+  /// [isCancelled] says the answer is not wanted. [onIncomplete] is called if
+  /// some days are missing. [today] is the date in New South Wales, where the
+  /// readings are from.
   Future<List<OccupancyReading>> fetchRecentHistory(
     String facilityId, {
     int days = 7,
     DateTime? today,
     bool Function()? isCancelled,
     Duration budget = _historyBudget,
+    void Function()? onIncomplete,
   }) async {
     final start = today ?? nswTime();
     final clock = Stopwatch()..start();
@@ -144,12 +146,16 @@ class CarParkApi {
       if (isCancelled?.call() ?? false) {
         throw CarParkApiException('The history is no longer needed.');
       }
-      if (back > 1 && clock.elapsed >= budget) break;
+      if (back > 1 && clock.elapsed >= budget) {
+        onIncomplete?.call();
+        break;
+      }
       final day = DateTime(start.year, start.month, start.day - back);
       try {
         readings.addAll(await fetchHistory(facilityId, day));
       } on CarParkApiException {
         if (back == 1) rethrow;
+        onIncomplete?.call();
       }
     }
     if (readings.isEmpty) {

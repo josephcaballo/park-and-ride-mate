@@ -259,11 +259,32 @@ class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
   }
 }
 
-class _MapView extends StatelessWidget {
+class _MapView extends StatefulWidget {
   const _MapView({required this.carPark, required this.onOpen});
 
   final CarPark carPark;
   final VoidCallback onOpen;
+
+  @override
+  State<_MapView> createState() => _MapViewState();
+}
+
+class _MapViewState extends State<_MapView> {
+  CarPark get carPark => widget.carPark;
+  VoidCallback get onOpen => widget.onOpen;
+
+  // Made once: a new provider on each rebuild would reload the tiles.
+  // OpenStreetMap asks for a User-Agent that says who is asking, and how to
+  // reach them.
+  final _tiles = NetworkTileProvider(
+    headers: {'User-Agent': 'PeakToParkNRide/1.0 ($feedbackEmail)'},
+  );
+
+  @override
+  void dispose() {
+    _tiles.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -304,11 +325,7 @@ class _MapView extends StatelessWidget {
                               'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                           userAgentPackageName:
                               'com.example.peak_to_park_n_ride',
-                          // OpenStreetMap asks for a User-Agent that says who is
-                          // asking, and how to reach them.
-                          tileProvider: NetworkTileProvider(
-                            headers: {'User-Agent': 'PeakToParkNRide/1.0 ($feedbackEmail)'},
-                          ),
+                          tileProvider: _tiles,
                         ),
                         MarkerLayer(
                           markers: [
