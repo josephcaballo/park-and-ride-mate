@@ -71,6 +71,9 @@ class CarParkDetailScreen extends StatefulWidget {
 class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
   late Future<BusyTimes> _busyTimes;
 
+  /// Whether the busy times could not be loaded, so that a refresh tries again.
+  bool _busyTimesFailed = false;
+
   LatLng? _origin;
   String? _locationError;
   bool _locating = false;
@@ -86,12 +89,42 @@ class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
     return widget.carPark;
   }
 
-  /// Shows the new readings once a refresh, started anywhere, has them.
+  /// The refresh under way that the page is waiting for, if any.
+  Future<List<CarPark>>? _refreshing;
+
+  /// Shows the new readings once a refresh, started anywhere, has them. A
+  /// refresh that starts while the page is open is shown by the button.
   void _follow() {
     final request = widget.feed.latest;
-    request.then((_) {
-      if (mounted && identical(request, widget.feed.latest)) setState(() {});
-    }, onError: (_) {});
+    if (mounted) {
+      setState(() {
+        _refreshing = request;
+      });
+    }
+    _whenDone(request);
+  }
+
+  void _whenDone(Future<List<CarPark>> request) {
+    void done() {
+      if (!mounted || !identical(request, widget.feed.latest)) return;
+      setState(() {
+        _refreshing = null;
+      });
+    }
+
+    request.then((_) => done(), onError: (_) => done());
+  }
+
+  /// Reads the car park again, and the position for the distance. A failure
+  /// is reported by the main screen, which watches the feed.
+  void _refresh() {
+    widget.feed.refresh();
+    // Not over a lookup that is still running, which would end the other's
+    // wait too soon.
+    if (!_locating) _locate(askPermission: false);
+    // The graphs too, if they could not be loaded. Otherwise they are kept, as
+    // asking again would not change them.
+    if (_busyTimesFailed) setState(_loadBusyTimes);
   }
 
   @override
@@ -106,7 +139,11 @@ class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
     _origin = widget.origin;
     // A refresh may have been started just before the page opened.
     widget.feed.addListener(_follow);
-    _follow();
+    final request = widget.feed.latest;
+    if (widget.feed.isLoading) {
+      _refreshing = request;
+      _whenDone(request);
+    }
     _loadBusyTimes();
     // A position is already known, but may be old; the one found is used when
     // it comes, and a failure then does not hide the known one.
@@ -116,8 +153,14 @@ class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
   void _loadBusyTimes() {
     // A failure is shown by the FutureBuilder, which may not be listening yet.
     // Stopped if the page is left, so as not to spend requests on it.
+    _busyTimesFailed = false;
     _busyTimes = widget.feed.busyTimes(_carPark, isCancelled: () => !mounted)
-      ..ignore();
+      ..then(
+        (_) {},
+        onError: (_) {
+          _busyTimesFailed = true;
+        },
+      );
   }
 
   Future<void> _locate({required bool askPermission}) async {
@@ -170,21 +213,44 @@ class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-            child: Column(
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Semantics(
-                  header: true,
-                  child: Text(
-                    c.name,
-                    style: text.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Semantics(
+                        header: true,
+                        child: Text(
+                          c.name,
+                          style: text.headlineSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      if (suburb != null) Text(suburb, style: text.titleMedium),
+                      if (c.address.isNotEmpty)
+                        Text(c.address, style: text.bodyMedium),
+                    ],
                   ),
                 ),
-                if (suburb != null) Text(suburb, style: text.titleMedium),
-                if (c.address.isNotEmpty)
-                  Text(c.address, style: text.bodyMedium),
+                // A live region, so that a screen reader says when it starts.
+                Semantics(
+                  liveRegion: true,
+                  child: IconButton(
+                    tooltip: _refreshing == null ? 'Refresh' : 'Refreshing',
+                    onPressed: _refreshing == null ? _refresh : null,
+                    icon: _refreshing == null
+                        ? const Icon(Icons.refresh)
+                        : const SizedBox.square(
+                            dimension: 24,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                            ),
+                          ),
+                  ),
+                ),
               ],
             ),
           ),

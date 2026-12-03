@@ -2889,6 +2889,210 @@ void main() {
       handle.dispose();
     });
 
+    /// Like [pump], with the car park list in the test's hands.
+    Future<void> pumpListed(
+      WidgetTester tester,
+      FutureOr<http.Response> Function() list,
+    ) async {
+      tester.view.physicalSize = const Size(800, 2600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final client = MockClient((request) async {
+        if (request.url.path.contains('history')) {
+          return http.Response(history(request.url.queryParameters['eventdate']!), 200);
+        }
+        return list();
+      });
+      await tester.pumpWidget(MaterialApp(
+        home: MainScreen(
+          themeSetting: ThemeSetting(),
+          api: CarParkApi(client: client, apiKey: 'test'),
+          locationService: _FakeLocation(),
+        ),
+      ));
+      await tester.pumpAndSettle();
+    }
+
+    String listBody(String occupied) =>
+        jsonEncode([_facility('1', 'Hills Showground', 'Castle Hill', '200', occupied)]);
+
+    testWidgets('a failed refresh warns, keeps the readings and can be tried again',
+        (tester) async {
+      var fail = false;
+      await pumpListed(tester, () => fail ? http.Response('no', 500) : http.Response(listBody('50'), 200));
+      await openHills(tester);
+
+      fail = true;
+      await tester.tap(find.byTooltip('Refresh'));
+      await tester.pumpAndSettle();
+      expect(find.text('Could not refresh. Showing the last readings.'), findsOneWidget);
+      expect(find.text('150'), findsOneWidget);
+      // Not stuck on the spinner.
+      expect(find.byTooltip('Refresh'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+    });
+
+    testWidgets('the details opened during a refresh show that it is under way',
+        (tester) async {
+      var holding = false;
+      final gate = Completer<void>();
+      await pumpListed(tester, () async {
+        if (holding) await gate.future;
+        return http.Response(listBody('50'), 200);
+      });
+      holding = true;
+      tester
+          .widget<CarParkScreen>(find.byType(CarParkScreen, skipOffstage: false))
+          .feed!
+          .refresh();
+      await tester.pump();
+      await tester.tap(find.text('Hills Showground'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byTooltip('Refreshing'), findsOneWidget);
+
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Refresh'), findsOneWidget);
+    });
+
+    testWidgets('a refresh that was overtaken does not end the spinner', (tester) async {
+      final gates = <Completer<void>>[];
+      var holding = false;
+      var occupied = '50';
+      await pumpListed(tester, () async {
+        if (!holding) return http.Response(listBody(occupied), 200);
+        final gate = Completer<void>();
+        gates.add(gate);
+        final body = listBody(occupied);
+        await gate.future;
+        return http.Response(body, 200);
+      });
+      await openHills(tester);
+
+      holding = true;
+      occupied = '100';
+      await tester.tap(find.byTooltip('Refresh'));
+      await tester.pump();
+      // Another refresh, from elsewhere, while the first is out.
+      occupied = '190';
+      tester
+          .widget<CarParkScreen>(find.byType(CarParkScreen, skipOffstage: false))
+          .feed!
+          .refresh();
+      await tester.pump();
+      expect(gates, hasLength(2));
+
+      // The first answer comes back, but it is out of date.
+      gates[0].complete();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byTooltip('Refreshing'), findsOneWidget);
+
+      gates[1].complete();
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Refresh'), findsOneWidget);
+      expect(find.text('10'), findsOneWidget);
+    });
+
+    testWidgets('a refresh tries again for busy times that could not be loaded',
+        (tester) async {
+      var historyWorks = false;
+      tester.view.physicalSize = const Size(800, 2600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final client = MockClient((request) async {
+        if (request.url.path.contains('history')) {
+          return historyWorks
+              ? http.Response(history(request.url.queryParameters['eventdate']!), 200)
+              : http.Response('no', 500);
+        }
+        return http.Response(jsonEncode(facilities), 200);
+      });
+      await tester.pumpWidget(MaterialApp(
+        home: MainScreen(
+          themeSetting: ThemeSetting(),
+          api: CarParkApi(client: client, apiKey: 'test'),
+          locationService: _FakeLocation(),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      await openHills(tester);
+      expect(find.textContaining('Busy times are not available'), findsOneWidget);
+
+      historyWorks = true;
+      await tester.tap(find.byTooltip('Refresh'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Busy times are not available'), findsNothing);
+      expect(find.byType(BusyBars), findsOneWidget);
+    });
+
+    testWidgets('a refresh leaves busy times that loaded as they are', (tester) async {
+      final requests = <String>[];
+      await pump(tester, requests: requests);
+      await openHills(tester);
+      final before = requests.where((r) => r.contains('history')).length;
+      await tester.tap(find.byTooltip('Refresh'));
+      await tester.pumpAndSettle();
+      expect(requests.where((r) => r.contains('history')).length, before);
+      expect(find.byType(BusyBars), findsOneWidget);
+    });
+
+    testWidgets('the refresh button reads the car park again', (tester) async {
+      var occupied = '50';
+      final gate = Completer<void>();
+      var holding = false;
+      var lists = 0;
+      final client = MockClient((request) async {
+        if (request.url.path.contains('history')) {
+          return http.Response(history(request.url.queryParameters['eventdate']!), 200);
+        }
+        lists++;
+        if (holding) await gate.future;
+        return http.Response(
+          jsonEncode([_facility('1', 'Hills Showground', 'Castle Hill', '200', occupied)]),
+          200,
+        );
+      });
+      tester.view.physicalSize = const Size(800, 2600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+        home: MainScreen(
+          themeSetting: ThemeSetting(),
+          api: CarParkApi(client: client, apiKey: 'test'),
+          locationService: _FakeLocation(),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      await openHills(tester);
+      expect(find.text('150'), findsOneWidget);
+      expect(lists, 1);
+
+      // Opposite the name.
+      final button = find.byTooltip('Refresh');
+      expect(button, findsOneWidget);
+      expect(tester.getTopRight(button).dx, greaterThan(tester.getTopRight(find.text('Hills Showground')).dx));
+      expect(tester.getTopLeft(button).dy, lessThan(tester.getTopLeft(find.text('Castle Hill').last).dy + 40));
+
+      occupied = '190';
+      holding = true;
+      await tester.tap(button);
+      await tester.pump();
+      expect(lists, 2);
+      expect(find.byTooltip('Refreshing'), findsOneWidget);
+      expect(tester
+          .widget<IconButton>(find.ancestor(
+            of: find.byType(CircularProgressIndicator),
+            matching: find.byType(IconButton),
+          ))
+          .onPressed, isNull);
+
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Refresh'), findsOneWidget);
+      expect(find.text('10'), findsOneWidget);
+    });
+
     testWidgets('unknown availability fits a narrow screen', (tester) async {
       final client = MockClient((request) async {
         if (request.url.path.contains('history')) return http.Response('no', 500);

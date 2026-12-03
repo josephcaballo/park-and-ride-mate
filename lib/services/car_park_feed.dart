@@ -13,6 +13,10 @@ class CarParkFeed extends ChangeNotifier {
 
   Future<List<CarPark>>? _latest;
   List<CarPark>? _lastData;
+  bool _loading = false;
+
+  /// Whether the most recent request is still waiting for its answer.
+  bool get isLoading => _loading;
 
   static const _busyTimesLife = Duration(minutes: 30);
 
@@ -78,11 +82,17 @@ class CarParkFeed extends ChangeNotifier {
   Future<List<CarPark>> _request() {
     // A failure is shown by the pages, which may not be listening to it yet.
     final request = _api.fetchAll()..ignore();
+    _loading = true;
     request.then(
       (carParks) {
-        if (identical(request, _latest)) _lastData = carParks;
+        if (identical(request, _latest)) {
+          _lastData = carParks;
+          _loading = false;
+        }
       },
-      onError: (_) {},
+      onError: (_) {
+        if (identical(request, _latest)) _loading = false;
+      },
     );
     return request;
   }
