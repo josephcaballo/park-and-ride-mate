@@ -4,6 +4,7 @@ import '../brand.dart';
 import '../services/car_park_api.dart';
 import '../services/car_park_feed.dart';
 import '../services/favourites.dart';
+import '../services/location_lookup.dart';
 import '../services/location_service.dart';
 import '../services/theme_setting.dart';
 import '../widgets/sliding_pages.dart';
@@ -43,6 +44,7 @@ class _MainScreenState extends State<MainScreen> {
 
   late final _feed = CarParkFeed(widget.api ?? CarParkApi());
   final _favourites = Favourites();
+  late final _lookup = LocationLookup(widget.locationService ?? LocationService());
 
   @override
   void initState() {
@@ -100,9 +102,15 @@ class _MainScreenState extends State<MainScreen> {
       CarParkScreen(
         feed: _feed,
         favourites: _favourites,
-        locationService: widget.locationService,
+        lookup: _lookup,
+        openLink: widget.openLink,
       ),
-      FavouritesScreen(feed: _feed, favourites: _favourites),
+      FavouritesScreen(
+        feed: _feed,
+        favourites: _favourites,
+        lookup: _lookup,
+        openLink: widget.openLink,
+      ),
       SettingsScreen(themeSetting: widget.themeSetting, openLink: widget.openLink),
     ];
     final screenScroll = PrimaryScrollController.of(context);

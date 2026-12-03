@@ -13,6 +13,12 @@ South Wales, using live data from the Transport for NSW (TfNSW) Car Park API.
   your straight-line distance to it.
 - **Availability cards:** free and total spaces, a status label, an occupancy
   bar and the time of the reading.
+- **Car park details:** tap a card for its name, suburb and address, a map,
+  total and free spaces, when it was last updated, your straight-line distance,
+  and, for each day of the week, a bar graph of how full it was at each hour
+  (from the latest reading of that weekday, within the past 7 days). The map is OpenStreetMap, which is sent the
+  car park's position, not yours. Busy times come from the Car Park API's
+  history, one request per day, and are not shown if it cannot be loaded.
 - **Refresh:** pull down on the list or tap the refresh button. The cards stay
   on screen while new data loads, and if it fails, with an offer to retry. A
   request gives up after 20 seconds. Data does not refresh on a timer.
@@ -108,7 +114,7 @@ Android and iOS.
 - `lib/main.dart` – entry point
 - `lib/models/` – car park data and availability rules
 - `lib/brand.dart`, `lib/theme.dart` – brand colours and the light and dark themes
-- `lib/screens/` – the navigation bar, pages and search box
+- `lib/screens/` – the navigation bar, pages, search box and car park details
 - `lib/widgets/` – car park cards and messages
 - `lib/services/` – Car Park API client, shared data, favourites, device
   location and routing
@@ -117,6 +123,13 @@ Android and iOS.
 
 ## Known limitations
 
+- The busy times use the Car Park API's history endpoint
+  (`/v1/carpark/history`), whose request and reply have not been checked against
+  a live key. If it differs, the graphs show "not available" until
+  `CarParkApi.fetchHistory` and `parseHistory` are adjusted.
+- The map uses OpenStreetMap's public tile server, meant for light use. Use a
+  tile provider with a key before a wide release. Its User-Agent carries the
+  placeholder app id and feedback address, which need the real ones.
 - Distances are straight-line, not driving distance. Travel time is currently
   disabled.
 - The car park data has no separate figure for accessible (disabled) parking.

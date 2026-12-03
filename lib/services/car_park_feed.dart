@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../models/busy_times.dart';
 import '../models/car_park.dart';
 import 'car_park_api.dart';
 
@@ -9,8 +10,58 @@ class CarParkFeed extends ChangeNotifier {
   CarParkFeed(this._api);
 
   final CarParkApi _api;
+
   Future<List<CarPark>>? _latest;
   List<CarPark>? _lastData;
+
+  static const _busyTimesLife = Duration(minutes: 30);
+
+  final _busyTimes = <String, ({DateTime fetched, BusyTimes times})>{};
+
+  final _busyTimesRunning =
+      <String, ({Future<BusyTimes> future, List<bool Function()?> wanted})>{};
+
+  /// How busy [carPark] usually is. A recent answer is kept, as it takes
+  /// several requests, and a failure is not kept. An answer with days missing
+  /// is not kept either, so that asking again can fill them in. A request
+  /// already running for the car park is shared, not repeated. [isCancelled]
+  /// stops the requests once nobody wants the answer.
+  Future<BusyTimes> busyTimes(CarPark carPark, {bool Function()? isCancelled}) {
+    final kept = _busyTimes[carPark.facilityId];
+    if (kept != null && DateTime.now().difference(kept.fetched) < _busyTimesLife) {
+      return Future.value(kept.times);
+    }
+    final running = _busyTimesRunning[carPark.facilityId];
+    if (running != null) {
+      running.wanted.add(isCancelled);
+      return running.future;
+    }
+    final wanted = <bool Function()?>[isCancelled];
+    final future = _fetchBusyTimes(
+      carPark,
+      () => wanted.every((cancelled) => cancelled?.call() ?? false),
+    );
+    _busyTimesRunning[carPark.facilityId] = (future: future, wanted: wanted);
+    return future;
+  }
+
+  Future<BusyTimes> _fetchBusyTimes(CarPark carPark, bool Function() isCancelled) async {
+    try {
+      var complete = true;
+      final readings = await _api.fetchRecentHistory(
+        carPark.facilityId,
+        isCancelled: isCancelled,
+        onIncomplete: () => complete = false,
+      );
+      final times = BusyTimes.from(readings, spots: carPark.spots);
+      if (complete) {
+        _busyTimes[carPark.facilityId] = (fetched: DateTime.now(), times: times);
+      }
+      return times;
+    } finally {
+      _busyTimesRunning.remove(carPark.facilityId);
+    }
+  }
 
   /// The most recent request, making the first one if there has been none.
   Future<List<CarPark>> get latest => _latest ??= _request();
