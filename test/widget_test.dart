@@ -3049,6 +3049,61 @@ void main() {
       expect(readings, hasLength(1));
     });
 
+    test('overlapping requests for busy times share one run', () async {
+      var calls = 0;
+      final gate = Completer<void>();
+      final client = MockClient((request) async {
+        calls++;
+        await gate.future;
+        return http.Response(
+          jsonEncode([
+            {
+              'MessageDate': '2024-11-25T08:00:00',
+              'occupancy': {'total': '5'},
+            },
+          ]),
+          200,
+        );
+      });
+      final feed = CarParkFeed(CarParkApi(client: client, apiKey: 'test'));
+      final carPark = CarPark.fromJson(_facility('1', 'Hills Showground', 'Castle Hill', '200', '50'));
+      var firstGone = false;
+      final first = feed.busyTimes(carPark, isCancelled: () => firstGone);
+      final second = feed.busyTimes(carPark, isCancelled: () => false);
+      firstGone = true;
+      gate.complete();
+      // The first no longer wants it, but the second does.
+      expect(await second, same(await first));
+      expect(calls, 7);
+      expect(firstGone, isTrue);
+    });
+
+    test('a shared run stops once nobody wants it', () async {
+      var calls = 0;
+      final api = CarParkApi(
+        apiKey: 'test',
+        client: MockClient((request) async {
+          calls++;
+          return http.Response(
+            jsonEncode([
+              {
+                'MessageDate': '2024-11-25T08:00:00',
+                'occupancy': {'total': '5'},
+              },
+            ]),
+            200,
+          );
+        }),
+      );
+      final feed = CarParkFeed(api);
+      final carPark = CarPark.fromJson(_facility('1', 'Hills Showground', 'Castle Hill', '200', '50'));
+      final first = feed.busyTimes(carPark, isCancelled: () => true);
+      final second = feed.busyTimes(carPark, isCancelled: () => true);
+      await expectLater(first, throwsA(isA<CarParkApiException>()));
+      await expectLater(second, throwsA(isA<CarParkApiException>()));
+      expect(calls, 0);
+    });
+
     test('busy times with days missing are not kept', () async {
       var calls = 0;
       var failDay3 = true;

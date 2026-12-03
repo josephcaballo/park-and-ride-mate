@@ -23,8 +23,8 @@ class CarParkApiException implements Exception {
 /// `--dart-define=PARK_N_RIDE_API_KEY=...`.
 class CarParkApi {
   CarParkApi({http.Client? client, String? apiKey})
-    : _client = client ?? http.Client(),
-      _apiKey = apiKey ?? _keyFromEnv();
+      : _client = client ?? http.Client(),
+        _apiKey = apiKey ?? _keyFromEnv();
 
   static String _keyFromEnv() {
     const defined = String.fromEnvironment('PARK_N_RIDE_API_KEY');
@@ -34,8 +34,7 @@ class CarParkApi {
         : '';
   }
 
-  static const _fullListUrl =
-      'https://api.transport.nsw.gov.au/v1/carpark/full-list';
+  static const _fullListUrl = 'https://api.transport.nsw.gov.au/v1/carpark/full-list';
 
   static const _historyHost = 'api.transport.nsw.gov.au';
   static const _historyPath = '/v1/carpark/history';
@@ -65,29 +64,20 @@ class CarParkApi {
 
     final http.Response response;
     try {
-      response = await _client
-          .get(
-            Uri.parse(_fullListUrl),
-            headers: {
-              'Authorization': 'apikey $_apiKey',
-              'Accept': 'application/json',
-            },
-          )
-          .timeout(_timeLimit);
+      response = await _client.get(Uri.parse(_fullListUrl), headers: {
+        'Authorization': 'apikey $_apiKey',
+        'Accept': 'application/json',
+      }).timeout(_timeLimit);
     } on TimeoutException {
       throw CarParkApiException(
         'The car park data took too long to load. Please try again.',
       );
     }
     if (response.statusCode == 401 || response.statusCode == 403) {
-      throw CarParkApiException(
-        'The API key was rejected (${response.statusCode}).',
-      );
+      throw CarParkApiException('The API key was rejected (${response.statusCode}).');
     }
     if (response.statusCode != 200) {
-      throw CarParkApiException(
-        'Car Park API returned ${response.statusCode}.',
-      );
+      throw CarParkApiException('Car Park API returned ${response.statusCode}.');
     }
 
     final list = jsonDecode(response.body) as List<dynamic>;

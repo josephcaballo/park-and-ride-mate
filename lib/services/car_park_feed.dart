@@ -18,26 +18,49 @@ class CarParkFeed extends ChangeNotifier {
 
   final _busyTimes = <String, ({DateTime fetched, BusyTimes times})>{};
 
+  final _busyTimesRunning =
+      <String, ({Future<BusyTimes> future, List<bool Function()?> wanted})>{};
+
   /// How busy [carPark] usually is. A recent answer is kept, as it takes
   /// several requests, and a failure is not kept. An answer with days missing
-  /// is not kept either, so that asking again can fill them in. [isCancelled]
-  /// stops the requests once the answer is no longer wanted.
-  Future<BusyTimes> busyTimes(CarPark carPark, {bool Function()? isCancelled}) async {
+  /// is not kept either, so that asking again can fill them in. A request
+  /// already running for the car park is shared, not repeated. [isCancelled]
+  /// stops the requests once nobody wants the answer.
+  Future<BusyTimes> busyTimes(CarPark carPark, {bool Function()? isCancelled}) {
     final kept = _busyTimes[carPark.facilityId];
     if (kept != null && DateTime.now().difference(kept.fetched) < _busyTimesLife) {
-      return kept.times;
+      return Future.value(kept.times);
     }
-    var complete = true;
-    final readings = await _api.fetchRecentHistory(
-      carPark.facilityId,
-      isCancelled: isCancelled,
-      onIncomplete: () => complete = false,
+    final running = _busyTimesRunning[carPark.facilityId];
+    if (running != null) {
+      running.wanted.add(isCancelled);
+      return running.future;
+    }
+    final wanted = <bool Function()?>[isCancelled];
+    final future = _fetchBusyTimes(
+      carPark,
+      () => wanted.every((cancelled) => cancelled?.call() ?? false),
     );
-    final times = BusyTimes.from(readings, spots: carPark.spots);
-    if (complete) {
-      _busyTimes[carPark.facilityId] = (fetched: DateTime.now(), times: times);
+    _busyTimesRunning[carPark.facilityId] = (future: future, wanted: wanted);
+    return future;
+  }
+
+  Future<BusyTimes> _fetchBusyTimes(CarPark carPark, bool Function() isCancelled) async {
+    try {
+      var complete = true;
+      final readings = await _api.fetchRecentHistory(
+        carPark.facilityId,
+        isCancelled: isCancelled,
+        onIncomplete: () => complete = false,
+      );
+      final times = BusyTimes.from(readings, spots: carPark.spots);
+      if (complete) {
+        _busyTimes[carPark.facilityId] = (fetched: DateTime.now(), times: times);
+      }
+      return times;
+    } finally {
+      _busyTimesRunning.remove(carPark.facilityId);
     }
-    return times;
   }
 
   /// The most recent request, making the first one if there has been none.

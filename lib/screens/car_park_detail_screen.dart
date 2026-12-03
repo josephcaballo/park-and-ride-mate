@@ -165,7 +165,8 @@ class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
         title: const Text('Car park details'),
       ),
       body: ListView(
-        padding: const EdgeInsets.only(bottom: 24),
+        // The system's bottom inset too, which an explicit padding replaces.
+        padding: EdgeInsets.only(bottom: 24 + MediaQuery.paddingOf(context).bottom),
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
@@ -273,24 +274,19 @@ class _MapViewState extends State<_MapView> {
   CarPark get carPark => widget.carPark;
   VoidCallback get onOpen => widget.onOpen;
 
-  // Made once: a new provider on each rebuild would reload the tiles.
+  // Made once for as long as the map is shown: a new provider on each rebuild
+  // would reload the tiles. The tile layer disposes it, so it is not reused
+  // after the map has gone (a car park that gains a location starts afresh).
   // OpenStreetMap asks for a User-Agent that says who is asking, and how to
   // reach them.
-  final _tiles = NetworkTileProvider(
-    headers: {'User-Agent': 'PeakToParkNRide/1.0 ($feedbackEmail)'},
-  );
-
-  @override
-  void dispose() {
-    _tiles.dispose();
-    super.dispose();
-  }
+  NetworkTileProvider? _tiles;
 
   @override
   Widget build(BuildContext context) {
     final lat = carPark.latitude;
     final lng = carPark.longitude;
     if (lat == null || lng == null) {
+      _tiles = null;
       return const ListTile(
         leading: Icon(Icons.location_off_outlined),
         title: Text('Map'),
@@ -325,7 +321,11 @@ class _MapViewState extends State<_MapView> {
                               'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                           userAgentPackageName:
                               'com.example.peak_to_park_n_ride',
-                          tileProvider: _tiles,
+                          tileProvider: _tiles ??= NetworkTileProvider(
+                            headers: {
+                              'User-Agent': 'PeakToParkNRide/1.0 ($feedbackEmail)',
+                            },
+                          ),
                         ),
                         MarkerLayer(
                           markers: [
