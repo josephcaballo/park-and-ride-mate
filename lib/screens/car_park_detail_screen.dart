@@ -86,12 +86,33 @@ class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
     return widget.carPark;
   }
 
-  /// Shows the new readings once a refresh, started anywhere, has them.
+  /// The refresh under way that the page is waiting for, if any.
+  Future<List<CarPark>>? _refreshing;
+
+  /// Shows the new readings once a refresh, started anywhere, has them. A
+  /// refresh that starts while the page is open is shown by the button.
   void _follow() {
     final request = widget.feed.latest;
-    request.then((_) {
-      if (mounted && identical(request, widget.feed.latest)) setState(() {});
-    }, onError: (_) {});
+    if (mounted) {
+      setState(() {
+        _refreshing = request;
+      });
+    }
+    void done() {
+      if (!mounted || !identical(request, widget.feed.latest)) return;
+      setState(() {
+        _refreshing = null;
+      });
+    }
+
+    request.then((_) => done(), onError: (_) => done());
+  }
+
+  /// Reads the car park again, and the position for the distance. A failure
+  /// is reported by the main screen, which watches the feed.
+  void _refresh() {
+    widget.feed.refresh();
+    _locate(askPermission: false);
   }
 
   @override
@@ -106,7 +127,10 @@ class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
     _origin = widget.origin;
     // A refresh may have been started just before the page opened.
     widget.feed.addListener(_follow);
-    _follow();
+    final request = widget.feed.latest;
+    request.then((_) {
+      if (mounted && identical(request, widget.feed.latest)) setState(() {});
+    }, onError: (_) {});
     _loadBusyTimes();
     // A position is already known, but may be old; the one found is used when
     // it comes, and a failure then does not hide the known one.
@@ -170,21 +194,38 @@ class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-            child: Column(
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Semantics(
-                  header: true,
-                  child: Text(
-                    c.name,
-                    style: text.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Semantics(
+                        header: true,
+                        child: Text(
+                          c.name,
+                          style: text.headlineSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      if (suburb != null) Text(suburb, style: text.titleMedium),
+                      if (c.address.isNotEmpty)
+                        Text(c.address, style: text.bodyMedium),
+                    ],
                   ),
                 ),
-                if (suburb != null) Text(suburb, style: text.titleMedium),
-                if (c.address.isNotEmpty)
-                  Text(c.address, style: text.bodyMedium),
+                IconButton(
+                  tooltip: _refreshing == null ? 'Refresh' : 'Refreshing',
+                  onPressed: _refreshing == null ? _refresh : null,
+                  icon: _refreshing == null
+                      ? const Icon(Icons.refresh)
+                      : const SizedBox.square(
+                          dimension: 24,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                ),
               ],
             ),
           ),

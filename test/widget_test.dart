@@ -2889,6 +2889,62 @@ void main() {
       handle.dispose();
     });
 
+    testWidgets('the refresh button reads the car park again', (tester) async {
+      var occupied = '50';
+      final gate = Completer<void>();
+      var holding = false;
+      var lists = 0;
+      final client = MockClient((request) async {
+        if (request.url.path.contains('history')) {
+          return http.Response(history(request.url.queryParameters['eventdate']!), 200);
+        }
+        lists++;
+        if (holding) await gate.future;
+        return http.Response(
+          jsonEncode([_facility('1', 'Hills Showground', 'Castle Hill', '200', occupied)]),
+          200,
+        );
+      });
+      tester.view.physicalSize = const Size(800, 2600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+        home: MainScreen(
+          themeSetting: ThemeSetting(),
+          api: CarParkApi(client: client, apiKey: 'test'),
+          locationService: _FakeLocation(),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      await openHills(tester);
+      expect(find.text('150'), findsOneWidget);
+      expect(lists, 1);
+
+      // Opposite the name.
+      final button = find.byTooltip('Refresh');
+      expect(button, findsOneWidget);
+      expect(tester.getTopRight(button).dx, greaterThan(tester.getTopRight(find.text('Hills Showground')).dx));
+      expect(tester.getTopLeft(button).dy, lessThan(tester.getTopLeft(find.text('Castle Hill').last).dy + 40));
+
+      occupied = '190';
+      holding = true;
+      await tester.tap(button);
+      await tester.pump();
+      expect(lists, 2);
+      expect(find.byTooltip('Refreshing'), findsOneWidget);
+      expect(tester
+          .widget<IconButton>(find.ancestor(
+            of: find.byType(CircularProgressIndicator),
+            matching: find.byType(IconButton),
+          ))
+          .onPressed, isNull);
+
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Refresh'), findsOneWidget);
+      expect(find.text('10'), findsOneWidget);
+    });
+
     testWidgets('unknown availability fits a narrow screen', (tester) async {
       final client = MockClient((request) async {
         if (request.url.path.contains('history')) return http.Response('no', 500);
