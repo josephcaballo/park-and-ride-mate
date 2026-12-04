@@ -2269,6 +2269,25 @@ void main() {
           return bytes.getUint8(i) > 200 && bytes.getUint8(i + 1) > 200 && bytes.getUint8(i + 2) > 200;
         }
 
+        // Its blue is the app's blue, not a shade of its own.
+        final blue = brandBlue.toARGB32() & 0xFFFFFF;
+        int rgbAt(int x, int y) {
+          final i = (y * image.width + x) * 4;
+          return (bytes.getUint8(i) << 16) | (bytes.getUint8(i + 1) << 8) | bytes.getUint8(i + 2);
+        }
+
+        for (final (x, y) in [
+          (0.5, 0.1),
+          (0.1, 0.5),
+          (0.9, 0.5),
+          (0.5, 0.95),
+          (0.2, 0.2),
+          (0.8, 0.8),
+        ]) {
+          expect(rgbAt((x * image.width).round(), (y * image.height).round()), blue,
+              reason: 'at $x,$y');
+        }
+
         // Just inside the clip's rounded corner (a quarter circle in each
         // corner) there is picture, not the white outside the picture's tile.
         final r = image.width * ParkAndRideMateTile.cornerRadiusShare;
