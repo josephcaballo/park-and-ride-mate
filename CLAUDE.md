@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-`peak_to_park_n_ride` is a Flutter app (version 1.0.0+1, early development) that shows free spaces at Park&Ride car parks in New South Wales, using the Transport for NSW (TfNSW) Car Park API. A bottom navigation bar switches between Home (the car park screen), Favourites (marked car parks, in the user's order) and Settings (dark mode menu, about the app, its version and a feedback link). See `README.md` for user-facing behaviour, setup and known limitations.
+`peak_to_park_n_ride` (the package and folder name) is a Flutter app called **Park&Ride Mate** (`appName` in `lib/brand.dart`, version 1.0.0+1, early development) that shows free spaces at Park&Ride car parks in New South Wales, using the Transport for NSW (TfNSW) Car Park API. A bottom navigation bar switches between Home (the car park screen), Favourites (marked car parks, in the user's order) and Settings (dark mode menu, about the app, its version and a feedback link). See `README.md` for user-facing behaviour, setup and known limitations.
 
 ## Commands
 
@@ -34,7 +34,7 @@ State is held in `StatefulWidget`s, with two `ChangeNotifier`s owned by `MainScr
 - `lib/screens/favourites_screen.dart` — the favourite car parks in a `ReorderableListView`.
 - `lib/services/car_park_feed.dart` — `CarParkFeed`, the latest request shared by the pages, and the last data fetched.
 - `lib/services/favourites.dart` — `Favourites`, ordered facility ids saved with `SharedPreferencesAsync`.
-- `lib/widgets/` — the car park card (with its favourite button), `CarParksView` (loading, error and refresh states), the centred message view, the logo (`ParkAndRideLogo`, the P tile on Settings) and `ParkAndRideMateLogo` (the two mates in `assets/images/park_and_ride_mate_icon.png`, drawn on `brandBlue` so it needs no tile, left of the title texts on Home, which read "Park&Ride" over "MATE" cut out of an amber pill in `brandNavy`, as the brand blue is too light for small text there; the title is one semantics label, "Park and Ride Mate"; the icon's background must stay exactly `brandBlue`, which a test checks), the snack bar warnings and `SlidingPages`.
+- `lib/widgets/` — the car park card (with its favourite button), `CarParksView` (loading, error and refresh states), the centred message view, `ParkAndRideMateTile` (the whole picture in `assets/images/park_and_ride_mate.png`, which stands for the app's title on Settings, read as "Park and Ride Mate"; it is square, and its white corners must fall outside the clip, which a test checks) and `ParkAndRideMateLogo` (the two mates in `assets/images/park_and_ride_mate_icon.png`, drawn on `brandBlue` so it needs no tile, left of the title texts on Home, which read "Park&Ride" over "MATE" cut out of an amber pill in `brandNavy`, as the brand blue is too light for small text there; the title is one semantics label, "Park and Ride Mate"; the icon's background must stay exactly `brandBlue`, which a test checks), the snack bar warnings and `SlidingPages`.
 - `lib/models/car_park.dart` — `CarPark` parsing and availability rules.
 - `lib/services/car_park_api.dart` — one request to `/v1/carpark/full-list`, limited to 20 seconds; drops facilities with no spaces.
 - `lib/services/location_service.dart` — device position through `geolocator`, with a 15 second limit.
@@ -94,5 +94,5 @@ State is held in `StatefulWidget`s, with two `ChangeNotifier`s owned by `MainScr
 ## Notes
 
 - Dart SDK constraint is `^3.13.0`, and the code uses recent syntax (records, patterns, null-aware elements such as `?suburb`). Keep that in mind before assuming older Dart/Flutter versions.
-- The project targets Android and iOS only (web/windows/macos/linux folders were removed). The Android package/app id is still the default `com.example.peak_to_park_n_ride`.
+- The project targets Android and iOS only (web/windows/macos/linux folders were removed). The Android package/app id is still the default `com.example.peak_to_park_n_ride`. The name people see is Park&Ride Mate everywhere (`appName`, the Android label and iOS display name written with `&amp;`, the README heading, the feedback subject, and the map User-Agent as the token `userAgentName` made from `appName`); the package, app id and feedback address keep the old name until they are set properly for release, and a test keeps the visible names in step.
 - Location permissions are declared in `android/app/src/main/AndroidManifest.xml` and `ios/Runner/Info.plist`.

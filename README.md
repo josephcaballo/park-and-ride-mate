@@ -1,4 +1,4 @@
-# Peak to Park & Ride
+# Park&Ride Mate
 
 A Flutter app showing how many spaces are free at Park&Ride car parks in New
 South Wales, using live data from the Transport for NSW (TfNSW) Car Park API.

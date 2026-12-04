@@ -5,7 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../brand.dart';
 import '../services/theme_setting.dart';
-import '../widgets/park_and_ride_logo.dart';
+import '../widgets/park_and_ride_mate_tile.dart';
 import '../widgets/warnings.dart';
 
 /// Where feedback is sent.
@@ -92,7 +92,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final messenger = ScaffoldMessenger.of(context);
     final info = await _info.then<PackageInfo?>((info) => info, onError: (_) => null);
     final version = info == null ? 'unknown' : _describe(info);
-    final subject = Uri.encodeComponent('Peak to Park & Ride feedback');
+    final subject = Uri.encodeComponent('$appName feedback');
     final body = Uri.encodeComponent('\n\n---\nApp version: $version');
     final link = Uri(scheme: 'mailto', path: feedbackEmail, query: 'subject=$subject&body=$body');
 
@@ -129,22 +129,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
             child: Column(
               children: [
-                // The logo is white, so it sits on a tile of the brand colour.
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: brandBlue,
-                    borderRadius: BorderRadius.circular(24),
-                  ),
-                  child: const ParkAndRideLogo(size: 64),
-                ),
+                const ParkAndRideMateTile(),
                 const SizedBox(height: 16),
-                Text(
-                  'Peak to Park & Ride',
-                  style: text.titleLarge?.copyWith(fontWeight: FontWeight.w700),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 8),
                 Text(
                   'See how many spaces are free at Park&Ride car parks across '
                   'New South Wales.',

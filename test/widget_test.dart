@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
@@ -32,8 +34,9 @@ import 'package:peak_to_park_n_ride/services/location_service.dart';
 import 'package:peak_to_park_n_ride/services/route_service.dart';
 import 'package:peak_to_park_n_ride/services/theme_setting.dart';
 import 'package:peak_to_park_n_ride/widgets/busy_bars.dart';
-import 'package:peak_to_park_n_ride/widgets/park_and_ride_mate_logo.dart';
 import 'package:peak_to_park_n_ride/widgets/car_park_card.dart';
+import 'package:peak_to_park_n_ride/widgets/park_and_ride_mate_logo.dart';
+import 'package:peak_to_park_n_ride/widgets/park_and_ride_mate_tile.dart';
 import 'package:peak_to_park_n_ride/widgets/sliding_pages.dart';
 
 /// Defaults to coordinates about 14.5 km from where [_FakeLocation] starts.
@@ -993,7 +996,7 @@ void main() {
     await _open(tester, 'Settings');
     expect(_selectedPage(tester), 2);
     expect(find.byIcon(Icons.settings), findsOneWidget);
-    expect(find.text('Peak to Park & Ride'), findsOneWidget);
+    expect(find.byType(ParkAndRideMateTile), findsOneWidget);
 
     await _open(tester, 'Home');
     expect(_selectedPage(tester), 0);
@@ -2197,10 +2200,106 @@ void main() {
       return opened;
     }
 
+    testWidgets('name the app to a screen reader as the Home title does', (tester) async {
+      final handle = tester.ensureSemantics();
+      await openSettings(tester);
+      expect(find.bySemanticsLabel('Park and Ride Mate'), findsOneWidget);
+      expect(find.bySemanticsLabel('Park&Ride Mate'), findsNothing);
+      // A heading, as the title it stands for was.
+      final node = tester.getSemantics(find.bySemanticsLabel('Park and Ride Mate'));
+      expect(node.flagsCollection.isHeader, isTrue);
+      handle.dispose();
+    });
+
+    test('the app is called Park&Ride Mate everywhere it is named', () {
+      expect(appName, 'Park&Ride Mate');
+      // The names the phones show are in files, not code: XML writes "&" as &amp;.
+      expect(
+        File('android/app/src/main/AndroidManifest.xml').readAsStringSync(),
+        contains('android:label="Park&amp;Ride Mate"'),
+      );
+      final plist = File('ios/Runner/Info.plist').readAsStringSync();
+      expect(RegExp(r'CFBundleDisplayName</key>\s*<string>Park&amp;Ride Mate</string>').hasMatch(plist), isTrue);
+      expect(RegExp(r'CFBundleName</key>\s*<string>Park&amp;Ride Mate</string>').hasMatch(plist), isTrue);
+      expect(File('README.md').readAsLinesSync().first, '# Park&Ride Mate');
+      // The old name is gone from what people see, in whatever way it is
+      // written. The package id and the placeholder address keep it for now.
+      for (final path in [
+        'android/app/src/main/AndroidManifest.xml',
+        'ios/Runner/Info.plist',
+        'lib/main.dart',
+        'lib/screens/settings_screen.dart',
+        'lib/screens/car_park_detail_screen.dart',
+        'lib/brand.dart',
+      ]) {
+        final shown = File(path)
+            .readAsStringSync()
+            .replaceAll('com.example.peak_to_park_n_ride', '')
+            .replaceAll('peaktoparknride.com', '');
+        // "Peak to Park", "PeakToPark", "peak-to-park" and the like.
+        final squashed = shown.toLowerCase().replaceAll(RegExp('[^a-z]'), '');
+        expect(squashed, isNot(contains('peaktopark')), reason: path);
+      }
+    });
+
+    test('the User-Agent for map tiles is the app name as a token', () {
+      expect(userAgentName, 'ParkAndRideMate/1.0');
+      expect(userAgentName, isNot(anyOf(contains(' '), contains('&'))));
+    });
+
+    testWidgets('the app is titled Park&Ride Mate', (tester) async {
+      await tester.pumpWidget(MyApp(
+        themeSetting: ThemeSetting(),
+        home: const SizedBox(),
+      ));
+      expect(tester.widget<MaterialApp>(find.byType(MaterialApp)).title, 'Park&Ride Mate');
+    });
+
+    testWidgets('have a picture that is in the bundle, square, and fits the clip',
+        (tester) async {
+      await tester.runAsync(() async {
+        // The asset is declared, so it loads, and it decodes.
+        final data = await rootBundle.load(ParkAndRideMateTile.asset);
+        final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
+        final image = (await codec.getNextFrame()).image;
+        expect(image.width, image.height, reason: 'it is shown in a square');
+        final bytes = (await image.toByteData())!;
+        bool white(double x, double y) {
+          final i = (y.round() * image.width + x.round()) * 4;
+          return bytes.getUint8(i) > 200 && bytes.getUint8(i + 1) > 200 && bytes.getUint8(i + 2) > 200;
+        }
+
+        // Just inside the clip's rounded corner (a quarter circle in each
+        // corner) there is picture, not the white outside the picture's tile.
+        final r = image.width * ParkAndRideMateTile.cornerRadiusShare;
+        final last = image.width - 1.0;
+        for (var degrees = 0; degrees <= 90; degrees += 10) {
+          final dx = (r - 2) * math.cos(degrees * math.pi / 180);
+          final dy = (r - 2) * math.sin(degrees * math.pi / 180);
+          for (final (x, y) in [
+            (r - dx, r - dy),
+            (last - r + dx, r - dy),
+            (r - dx, last - r + dy),
+            (last - r + dx, last - r + dy),
+          ]) {
+            expect(white(x, y), isFalse, reason: 'white at ${x.round()},${y.round()}');
+          }
+        }
+      });
+    });
+
     testWidgets('describe the app, its version and where feedback goes', (tester) async {
       await openSettings(tester);
 
-      expect(find.text('Peak to Park & Ride'), findsOneWidget);
+      // The picture, which names the app, in place of a title.
+      final picture = find.byType(ParkAndRideMateTile);
+      expect(picture, findsOneWidget);
+      final image = tester.widget<Image>(find.descendant(of: picture, matching: find.byType(Image)));
+      expect((image.image as AssetImage).assetName, 'assets/images/park_and_ride_mate.png');
+      expect(tester.takeException(), isNull);
+      // Above the description.
+      expect(tester.getBottomLeft(picture).dy,
+          lessThan(tester.getTopLeft(find.textContaining('how many spaces are free')).dy));
       expect(find.textContaining('how many spaces are free'), findsOneWidget);
       expect(find.text('1.0.0 (1)'), findsOneWidget);
       expect(find.textContaining('Transport for NSW'), findsOneWidget);
@@ -2219,7 +2318,7 @@ void main() {
       expect(link.path, 'feedback@peaktoparknride.com');
       // Spaces are %20, as some email apps show a + as it is.
       expect(link.toString(), isNot(contains('+')));
-      expect(link.queryParameters['subject'], 'Peak to Park & Ride feedback');
+      expect(link.queryParameters['subject'], 'Park&Ride Mate feedback');
       expect(link.queryParameters['body'], contains('App version: 1.0.0 (1)'));
       expect(find.byType(SnackBar), findsNothing);
     });
