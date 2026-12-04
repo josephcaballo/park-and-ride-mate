@@ -7,18 +7,28 @@ class ParkAndRideMateTile extends StatelessWidget {
 
   final double size;
 
+  /// The clip's corner radius as a share of [size]. The picture's own tile is
+  /// less round, so its white corners fall outside this.
+  static const cornerRadiusShare = 0.16;
+
+  /// The asset, which is square.
+  static const asset = 'assets/images/park_and_ride_mate.png';
+
+  /// Said by a screen reader, as on the Home title.
+  static const label = 'Park and Ride Mate';
+
   @override
   Widget build(BuildContext context) {
     // The picture has white corners outside its rounded tile; the clip, a
     // little rounder than the tile, hides them.
     return ClipRRect(
-      borderRadius: BorderRadius.circular(size * 0.16),
+      borderRadius: BorderRadius.circular(size * cornerRadiusShare),
       child: Image.asset(
-        'assets/images/park_and_ride_mate.png',
+        asset,
         width: size,
         height: size,
         fit: BoxFit.cover,
-        semanticLabel: 'Park&Ride Mate',
+        semanticLabel: label,
         filterQuality: FilterQuality.medium,
       ),
     );

@@ -1,5 +1,10 @@
 import 'package:flutter/material.dart';
 
+/// The app's name, as people see it: the title in the app switcher, the subject
+/// of a feedback email and the User-Agent for map tiles. The Android and iOS
+/// names (`AndroidManifest.xml`, `Info.plist`) and the README say the same.
+const appName = 'Park&Ride Mate';
+
 /// Colours shared by the app bars, logo and navigation bar.
 const brandBlue = Color(0xFF1565C0);
 const brandAccent = Color(0xFFFFB300);

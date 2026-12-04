@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
+import 'brand.dart';
 import 'screens/main_screen.dart';
 import 'services/theme_setting.dart';
 import 'theme.dart';
@@ -41,7 +42,7 @@ class _MyAppState extends State<MyApp> {
     return ListenableBuilder(
       listenable: _themeSetting,
       builder: (context, _) => MaterialApp(
-        title: 'Peak to Park n Ride',
+        title: appName,
         theme: buildTheme(Brightness.light),
         darkTheme: buildTheme(Brightness.dark),
         themeMode: _themeSetting.mode,

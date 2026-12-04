@@ -92,7 +92,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final messenger = ScaffoldMessenger.of(context);
     final info = await _info.then<PackageInfo?>((info) => info, onError: (_) => null);
     final version = info == null ? 'unknown' : _describe(info);
-    final subject = Uri.encodeComponent('Peak to Park & Ride feedback');
+    final subject = Uri.encodeComponent('$appName feedback');
     final body = Uri.encodeComponent('\n\n---\nApp version: $version');
     final link = Uri(scheme: 'mailto', path: feedbackEmail, query: 'subject=$subject&body=$body');
 
