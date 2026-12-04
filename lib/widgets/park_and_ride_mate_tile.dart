@@ -21,15 +21,22 @@ class ParkAndRideMateTile extends StatelessWidget {
   Widget build(BuildContext context) {
     // The picture has white corners outside its rounded tile; the clip, a
     // little rounder than the tile, hides them.
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(size * cornerRadiusShare),
-      child: Image.asset(
-        asset,
-        width: size,
-        height: size,
-        fit: BoxFit.cover,
-        semanticLabel: label,
-        filterQuality: FilterQuality.medium,
+    // A heading, as the app's title was before it became a picture.
+    return Semantics(
+      container: true,
+      header: true,
+      image: true,
+      label: label,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(size * cornerRadiusShare),
+        child: Image.asset(
+          asset,
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          excludeFromSemantics: true,
+          filterQuality: FilterQuality.medium,
+        ),
       ),
     );
   }

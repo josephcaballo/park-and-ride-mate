@@ -451,7 +451,7 @@ class _MapViewState extends State<_MapView> {
                               'com.example.peak_to_park_n_ride',
                           tileProvider: _tiles ??= NetworkTileProvider(
                             headers: {
-                              'User-Agent': 'ParkAndRideMate/1.0 ($feedbackEmail)',
+                              'User-Agent': '$userAgentName ($feedbackEmail)',
                             },
                           ),
                         ),

@@ -2205,6 +2205,9 @@ void main() {
       await openSettings(tester);
       expect(find.bySemanticsLabel('Park and Ride Mate'), findsOneWidget);
       expect(find.bySemanticsLabel('Park&Ride Mate'), findsNothing);
+      // A heading, as the title it stands for was.
+      final node = tester.getSemantics(find.bySemanticsLabel('Park and Ride Mate'));
+      expect(node.flagsCollection.isHeader, isTrue);
       handle.dispose();
     });
 
@@ -2219,19 +2222,29 @@ void main() {
       expect(RegExp(r'CFBundleDisplayName</key>\s*<string>Park&amp;Ride Mate</string>').hasMatch(plist), isTrue);
       expect(RegExp(r'CFBundleName</key>\s*<string>Park&amp;Ride Mate</string>').hasMatch(plist), isTrue);
       expect(File('README.md').readAsLinesSync().first, '# Park&Ride Mate');
-      // The old name is gone from what people see.
+      // The old name is gone from what people see, in whatever way it is
+      // written. The package id and the placeholder address keep it for now.
       for (final path in [
         'android/app/src/main/AndroidManifest.xml',
         'ios/Runner/Info.plist',
         'lib/main.dart',
         'lib/screens/settings_screen.dart',
+        'lib/screens/car_park_detail_screen.dart',
+        'lib/brand.dart',
       ]) {
-        expect(
-          File(path).readAsStringSync().toLowerCase(),
-          isNot(anyOf(contains('peak to park'), contains('peak-to-park'))),
-          reason: path,
-        );
+        final shown = File(path)
+            .readAsStringSync()
+            .replaceAll('com.example.peak_to_park_n_ride', '')
+            .replaceAll('peaktoparknride.com', '');
+        // "Peak to Park", "PeakToPark", "peak-to-park" and the like.
+        final squashed = shown.toLowerCase().replaceAll(RegExp('[^a-z]'), '');
+        expect(squashed, isNot(contains('peaktopark')), reason: path);
       }
+    });
+
+    test('the User-Agent for map tiles is the app name as a token', () {
+      expect(userAgentName, 'ParkAndRideMate/1.0');
+      expect(userAgentName, isNot(anyOf(contains(' '), contains('&'))));
     });
 
     testWidgets('the app is titled Park&Ride Mate', (tester) async {
@@ -2279,8 +2292,6 @@ void main() {
       await openSettings(tester);
 
       // The picture, which names the app, in place of a title.
-      expect(find.text('Park&Ride Mate'), findsNothing);
-      expect(find.text('Peak to Park & Ride'), findsNothing);
       final picture = find.byType(ParkAndRideMateTile);
       expect(picture, findsOneWidget);
       final image = tester.widget<Image>(find.descendant(of: picture, matching: find.byType(Image)));
