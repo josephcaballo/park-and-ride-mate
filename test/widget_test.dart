@@ -2242,6 +2242,25 @@ void main() {
       }
     });
 
+    test('Android and iOS share one app id, which MainActivity follows', () {
+      // It comes from the parkandridemate.com domain and cannot change once
+      // published. Neither "_" nor "-" is allowed on both platforms.
+      const appId = 'com.parkandridemate.app';
+      final gradle = File('android/app/build.gradle.kts').readAsStringSync();
+      expect(RegExp(r'^\s*namespace = "([^"]*)"', multiLine: true).firstMatch(gradle)?[1], appId);
+      expect(RegExp(r'^\s*applicationId = "([^"]*)"', multiLine: true).firstMatch(gradle)?[1], appId);
+      // The manifest names the activity ".MainActivity", relative to the
+      // namespace, so its package must match or the app cannot start.
+      final activity = File('android/app/src/main/kotlin/${appId.replaceAll('.', '/')}/MainActivity.kt');
+      expect(activity.existsSync(), isTrue, reason: activity.path);
+      expect(activity.readAsLinesSync().first, 'package $appId');
+      final bundleIds = RegExp(r'PRODUCT_BUNDLE_IDENTIFIER = ([^;]*);')
+          .allMatches(File('ios/Runner.xcodeproj/project.pbxproj').readAsStringSync())
+          .map((match) => match[1])
+          .toSet();
+      expect(bundleIds, {appId, '$appId.RunnerTests'});
+    });
+
     test('the User-Agent for map tiles is the app name as a token', () {
       expect(userAgentName, 'ParkAndRideMate/1.0');
       expect(userAgentName, isNot(anyOf(contains(' '), contains('&'))));
