@@ -1,4 +1,4 @@
-package com.example.peak_to_park_n_ride
+package com.parkandridemate.app
 
 import io.flutter.embedding.android.FlutterActivity
 

@@ -447,8 +447,6 @@ class _MapViewState extends State<_MapView> {
                         TileLayer(
                           urlTemplate:
                               'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                          userAgentPackageName:
-                              'com.example.peak_to_park_n_ride',
                           tileProvider: _tiles ??= NetworkTileProvider(
                             headers: {
                               'User-Agent': '$userAgentName ($feedbackEmail)',

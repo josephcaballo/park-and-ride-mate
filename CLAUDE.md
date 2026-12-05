@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-`peak_to_park_n_ride` (the package and folder name) is a Flutter app called **Park&Ride Mate** (`appName` in `lib/brand.dart`, version 1.0.0+1, early development) that shows free spaces at Park&Ride car parks in New South Wales, using the Transport for NSW (TfNSW) Car Park API. A bottom navigation bar switches between Home (the car park screen), Favourites (marked car parks, in the user's order) and Settings (dark mode menu, about the app, its version and a feedback link). See `README.md` for user-facing behaviour, setup and known limitations.
+`park_and_ride_mate` (the Dart package; the folder is `park-and-ride-mate`) is a Flutter app called **Park&Ride Mate** (`appName` in `lib/brand.dart`, version 1.0.0+1, early development) that shows free spaces at Park&Ride car parks in New South Wales, using the Transport for NSW (TfNSW) Car Park API. A bottom navigation bar switches between Home (the car park screen), Favourites (marked car parks, in the user's order) and Settings (dark mode menu, about the app, its version and a feedback link). See `README.md` for user-facing behaviour, setup and known limitations.
 
 ## Commands
 
@@ -63,7 +63,7 @@ State is held in `StatefulWidget`s, with two `ChangeNotifier`s owned by `MainScr
 - A request overtaken by a newer one must not change any state.
 - Colours that depend on the theme go through `Theme.brightnessOf(context)`: the card colours (`CarParkCard._colours`) and `brandBlueOn`. The app bars keep the brand blue in both modes. Tests check legibility (contrast) and that dark mode uses light-on-dark colours.
 - The Settings menu uses the current radio API: `RadioGroup` around `RadioListTile`s, not `groupValue` on each tile.
-- The feedback address is a placeholder (`feedbackEmail` in `settings_screen.dart`). If no email app opens, the address is copied and the user is told. Build the `mailto:` query by hand: `Uri(queryParameters:)` turns spaces into `+`.
+- The feedback address is `feedbackEmail` in `settings_screen.dart`. If no email app opens, the address is copied and the user is told. Build the `mailto:` query by hand: `Uri(queryParameters:)` turns spaces into `+`.
 - If favourites cannot be read, a heart retries and only ever adds. A failed save is reported with a retry.
 
 - Card tap opens the details; the heart and a touch-and-hold on Favourites must keep working. The details page follows refreshes (it looks the car park up again by id in the feed's latest data). Its refresh button, opposite the name, refreshes the feed (so both pages) and the distance, and shows a spinner while the feed's request is pending (`CarParkFeed.loading`, a `ValueListenable` that changes when the latest request starts and ends, so also if the page opened during one; the feed's own listeners hear only that a refresh started, so do not make it notify at the end); a failure is warned of by `MainScreen`. It also reloads the busy times if they failed or have days missing (`BusyTimes.complete`), and otherwise leaves them (kept for 30 minutes), and looks the position up again after a lookup already running.
@@ -94,5 +94,5 @@ State is held in `StatefulWidget`s, with two `ChangeNotifier`s owned by `MainScr
 ## Notes
 
 - Dart SDK constraint is `^3.13.0`, and the code uses recent syntax (records, patterns, null-aware elements such as `?suburb`). Keep that in mind before assuming older Dart/Flutter versions.
-- The project targets Android and iOS only (web/windows/macos/linux folders were removed). The Android package/app id is still the default `com.example.peak_to_park_n_ride`. The name people see is Park&Ride Mate everywhere (`appName`, the Android label and iOS display name written with `&amp;`, the README heading, the feedback subject, and the map User-Agent as the token `userAgentName` made from `appName`); the package, app id and feedback address keep the old name until they are set properly for release, and a test keeps the visible names in step.
+- The project targets Android and iOS only (web/windows/macos/linux folders were removed). The Android app id and iOS bundle id are both `com.parkandridemate.app`, from the domain parkandridemate.com (no `_` or `-`, which only one platform each allows). It cannot change once published. The name people see is Park&Ride Mate everywhere (`appName`, the Android label and iOS display name written with `&amp;`, the README heading, the feedback subject, and the map User-Agent as the token `userAgentName` made from `appName`). The feedback address is `feedback@parkandridemate.com`. A test keeps the visible names in step and checks the old name "Peak to Park" is gone.
 - Location permissions are declared in `android/app/src/main/AndroidManifest.xml` and `ios/Runner/Info.plist`.

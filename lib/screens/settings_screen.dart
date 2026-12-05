@@ -9,7 +9,7 @@ import '../widgets/park_and_ride_mate_tile.dart';
 import '../widgets/warnings.dart';
 
 /// Where feedback is sent.
-const feedbackEmail = 'feedback@peaktoparknride.com';
+const feedbackEmail = 'feedback@parkandridemate.com';
 
 /// About the app, its version, and a way to send feedback.
 class SettingsScreen extends StatefulWidget {
