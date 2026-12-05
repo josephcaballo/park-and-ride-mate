@@ -133,7 +133,7 @@ Android and iOS.
   `CarParkApi.fetchHistory` and `parseHistory` are adjusted.
 - The map uses OpenStreetMap's public tile server, meant for light use. Use a
   tile provider with a key before a wide release. Its User-Agent carries the
-  app id and feedback address.
+  app name and feedback address.
 - Distances are straight-line, not driving distance. Travel time is currently
   disabled.
 - The car park data has no separate figure for accessible (disabled) parking.

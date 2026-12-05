@@ -233,7 +233,7 @@ void main() {
   setUp(() {
     SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty();
     PackageInfo.setMockInitialValues(
-      appName: 'park_and_ride_mate',
+      appName: appName,
       packageName: 'com.parkandridemate.app',
       version: '1.0.0',
       buildNumber: '1',
