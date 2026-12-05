@@ -1,4 +1,4 @@
-package com.parkandridemate.app
+package com.parkandridemate.parkandridemateapp
 
 import io.flutter.embedding.android.FlutterActivity
 
