@@ -17,27 +17,27 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
-import 'package:peak_to_park_n_ride/brand.dart';
-import 'package:peak_to_park_n_ride/main.dart';
-import 'package:peak_to_park_n_ride/format.dart';
-import 'package:peak_to_park_n_ride/models/busy_times.dart';
-import 'package:peak_to_park_n_ride/models/car_park.dart';
-import 'package:peak_to_park_n_ride/nsw_time.dart';
-import 'package:peak_to_park_n_ride/screens/car_park_detail_screen.dart' show MapApp;
-import 'package:peak_to_park_n_ride/screens/car_park_screen.dart';
-import 'package:peak_to_park_n_ride/screens/main_screen.dart';
-import 'package:peak_to_park_n_ride/screens/settings_screen.dart';
-import 'package:peak_to_park_n_ride/services/car_park_api.dart';
-import 'package:peak_to_park_n_ride/services/car_park_feed.dart';
-import 'package:peak_to_park_n_ride/services/location_lookup.dart';
-import 'package:peak_to_park_n_ride/services/location_service.dart';
-import 'package:peak_to_park_n_ride/services/route_service.dart';
-import 'package:peak_to_park_n_ride/services/theme_setting.dart';
-import 'package:peak_to_park_n_ride/widgets/busy_bars.dart';
-import 'package:peak_to_park_n_ride/widgets/car_park_card.dart';
-import 'package:peak_to_park_n_ride/widgets/park_and_ride_mate_logo.dart';
-import 'package:peak_to_park_n_ride/widgets/park_and_ride_mate_tile.dart';
-import 'package:peak_to_park_n_ride/widgets/sliding_pages.dart';
+import 'package:park_and_ride_mate/brand.dart';
+import 'package:park_and_ride_mate/main.dart';
+import 'package:park_and_ride_mate/format.dart';
+import 'package:park_and_ride_mate/models/busy_times.dart';
+import 'package:park_and_ride_mate/models/car_park.dart';
+import 'package:park_and_ride_mate/nsw_time.dart';
+import 'package:park_and_ride_mate/screens/car_park_detail_screen.dart' show MapApp;
+import 'package:park_and_ride_mate/screens/car_park_screen.dart';
+import 'package:park_and_ride_mate/screens/main_screen.dart';
+import 'package:park_and_ride_mate/screens/settings_screen.dart';
+import 'package:park_and_ride_mate/services/car_park_api.dart';
+import 'package:park_and_ride_mate/services/car_park_feed.dart';
+import 'package:park_and_ride_mate/services/location_lookup.dart';
+import 'package:park_and_ride_mate/services/location_service.dart';
+import 'package:park_and_ride_mate/services/route_service.dart';
+import 'package:park_and_ride_mate/services/theme_setting.dart';
+import 'package:park_and_ride_mate/widgets/busy_bars.dart';
+import 'package:park_and_ride_mate/widgets/car_park_card.dart';
+import 'package:park_and_ride_mate/widgets/park_and_ride_mate_logo.dart';
+import 'package:park_and_ride_mate/widgets/park_and_ride_mate_tile.dart';
+import 'package:park_and_ride_mate/widgets/sliding_pages.dart';
 
 /// Defaults to coordinates about 14.5 km from where [_FakeLocation] starts.
 Map<String, dynamic> _facility(
@@ -233,8 +233,8 @@ void main() {
   setUp(() {
     SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty();
     PackageInfo.setMockInitialValues(
-      appName: 'peak_to_park_n_ride',
-      packageName: 'com.example.peak_to_park_n_ride',
+      appName: 'park_and_ride_mate',
+      packageName: 'com.parkandridemate.app',
       version: '1.0.0',
       buildNumber: '1',
       buildSignature: '',
@@ -2222,20 +2222,20 @@ void main() {
       expect(RegExp(r'CFBundleDisplayName</key>\s*<string>Park&amp;Ride Mate</string>').hasMatch(plist), isTrue);
       expect(RegExp(r'CFBundleName</key>\s*<string>Park&amp;Ride Mate</string>').hasMatch(plist), isTrue);
       expect(File('README.md').readAsLinesSync().first, '# Park&Ride Mate');
-      // The old name is gone from what people see, in whatever way it is
-      // written. The package id and the placeholder address keep it for now.
+      // The old name is gone, in whatever way it is written, from what people
+      // see and from the package, app ids and feedback address.
       for (final path in [
         'android/app/src/main/AndroidManifest.xml',
+        'android/app/build.gradle.kts',
         'ios/Runner/Info.plist',
+        'ios/Runner.xcodeproj/project.pbxproj',
+        'pubspec.yaml',
         'lib/main.dart',
         'lib/screens/settings_screen.dart',
         'lib/screens/car_park_detail_screen.dart',
         'lib/brand.dart',
       ]) {
-        final shown = File(path)
-            .readAsStringSync()
-            .replaceAll('com.example.peak_to_park_n_ride', '')
-            .replaceAll('peaktoparknride.com', '');
+        final shown = File(path).readAsStringSync();
         // "Peak to Park", "PeakToPark", "peak-to-park" and the like.
         final squashed = shown.toLowerCase().replaceAll(RegExp('[^a-z]'), '');
         expect(squashed, isNot(contains('peaktopark')), reason: path);
@@ -2303,7 +2303,7 @@ void main() {
       expect(find.textContaining('how many spaces are free'), findsOneWidget);
       expect(find.text('1.0.0 (1)'), findsOneWidget);
       expect(find.textContaining('Transport for NSW'), findsOneWidget);
-      expect(find.text('feedback@peaktoparknride.com'), findsOneWidget);
+      expect(find.text('feedback@parkandridemate.com'), findsOneWidget);
     });
 
     testWidgets('the feedback button opens an email to the feedback address', (tester) async {
@@ -2315,7 +2315,7 @@ void main() {
       expect(opened, hasLength(1));
       final link = opened.single;
       expect(link.scheme, 'mailto');
-      expect(link.path, 'feedback@peaktoparknride.com');
+      expect(link.path, 'feedback@parkandridemate.com');
       // Spaces are %20, as some email apps show a + as it is.
       expect(link.toString(), isNot(contains('+')));
       expect(link.queryParameters['subject'], 'Park&Ride Mate feedback');
@@ -2345,9 +2345,9 @@ void main() {
       await tester.tap(find.text('Send feedback'));
       await tester.pumpAndSettle();
 
-      expect(copied, ['feedback@peaktoparknride.com']);
+      expect(copied, ['feedback@parkandridemate.com']);
       expect(
-        find.text('No email app found. The address feedback@peaktoparknride.com was copied.'),
+        find.text('No email app found. The address feedback@parkandridemate.com was copied.'),
         findsOneWidget,
       );
     });
@@ -2363,7 +2363,7 @@ void main() {
       await tester.tap(find.text('Send feedback'));
       await tester.pumpAndSettle();
 
-      expect(copied, ['feedback@peaktoparknride.com']);
+      expect(copied, ['feedback@parkandridemate.com']);
       expect(find.textContaining('No email app found.'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });

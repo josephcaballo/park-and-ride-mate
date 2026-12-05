@@ -37,7 +37,7 @@ South Wales, using live data from the Transport for NSW (TfNSW) Car Park API.
   applies as soon as the app draws. Android's launch screen, a moment before
   that, follows the phone's setting.
 - **Settings:** about the app, its version and a link to email feedback to
-  `feedback@peaktoparknride.com` (a placeholder address). Without an email
+  `feedback@parkandridemate.com`. Without an email
   app, the address is copied instead.
 
 ### Status colours
@@ -133,7 +133,7 @@ Android and iOS.
   `CarParkApi.fetchHistory` and `parseHistory` are adjusted.
 - The map uses OpenStreetMap's public tile server, meant for light use. Use a
   tile provider with a key before a wide release. Its User-Agent carries the
-  placeholder app id and feedback address, which need the real ones.
+  app id and feedback address.
 - Distances are straight-line, not driving distance. Travel time is currently
   disabled.
 - The car park data has no separate figure for accessible (disabled) parking.
