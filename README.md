@@ -109,6 +109,25 @@ flutter test           # run all tests
 dart format .          # format
 ```
 
+## Android release
+
+Google Play needs the release signed with an upload key, described by
+`android/key.properties` (git-ignored, never commit it):
+
+```properties
+storeFile=C:/path/to/upload-keystore.jks
+storePassword=...
+keyAlias=upload
+keyPassword=...
+```
+
+Create the key once with
+`keytool -genkey -v -keystore upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload`,
+keep it outside the project, and back up the keystore and its passwords. Then
+run `flutter build appbundle` and upload
+`build/app/outputs/bundle/release/app-release.aab`. Without `key.properties`,
+release builds use the debug key, which Play rejects.
+
 ## Platforms
 
 Android and iOS.
