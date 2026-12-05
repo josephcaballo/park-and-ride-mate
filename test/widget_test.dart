@@ -228,6 +228,32 @@ Future<void> _pick(WidgetTester tester, String suburb) async {
   await tester.pumpAndSettle();
 }
 
+/// The app's blue as 0xRRGGBB, as [_Picture.rgbAt] reads it.
+final _brandRgb = brandBlue.toARGB32() & 0xFFFFFF;
+
+/// A picture from the bundle, decoded so its pixels can be read. Call
+/// [_Picture.load] inside `tester.runAsync`.
+class _Picture {
+  _Picture._(this.width, this.height, this._bytes);
+
+  final int width;
+  final int height;
+  final ByteData _bytes;
+
+  static Future<_Picture> load(String asset) async {
+    final data = await rootBundle.load(asset);
+    final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
+    final image = (await codec.getNextFrame()).image;
+    return _Picture._(image.width, image.height, (await image.toByteData())!);
+  }
+
+  /// The colour at [x], [y] as 0xRRGGBB, without alpha.
+  int rgbAt(int x, int y) {
+    final i = (y * width + x) * 4;
+    return (_bytes.getUint8(i) << 16) | (_bytes.getUint8(i + 1) << 8) | _bytes.getUint8(i + 2);
+  }
+}
+
 void main() {
   /// Stands in for the device's storage, which starts empty for each test.
   setUp(() {
@@ -561,16 +587,7 @@ void main() {
 
     testWidgets('has a picture whose background is exactly the app bar blue', (tester) async {
       await tester.runAsync(() async {
-        final data = await rootBundle.load('assets/images/park_and_ride_mate_icon.png');
-        final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
-        final image = (await codec.getNextFrame()).image;
-        final bytes = (await image.toByteData())!;
-        int rgbAt(int x, int y) {
-          final i = (y * image.width + x) * 4;
-          return (bytes.getUint8(i) << 16) | (bytes.getUint8(i + 1) << 8) | bytes.getUint8(i + 2);
-        }
-
-        final blue = brandBlue.toARGB32() & 0xFFFFFF;
+        final image = await _Picture.load('assets/images/park_and_ride_mate_icon.png');
         // The edges, which are all background, so the picture leaves no box.
         for (final (x, y) in [
           (0, 0),
@@ -580,7 +597,7 @@ void main() {
           (image.width ~/ 2, 0),
           (0, image.height ~/ 2),
         ]) {
-          expect(rgbAt(x, y), blue, reason: 'at $x,$y');
+          expect(image.rgbAt(x, y), _brandRgb, reason: 'at $x,$y');
         }
       });
     });
@@ -2278,14 +2295,11 @@ void main() {
         (tester) async {
       await tester.runAsync(() async {
         // The asset is declared, so it loads, and it decodes.
-        final data = await rootBundle.load(ParkAndRideMateTile.asset);
-        final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
-        final image = (await codec.getNextFrame()).image;
+        final image = await _Picture.load(ParkAndRideMateTile.asset);
         expect(image.width, image.height, reason: 'it is shown in a square');
-        final bytes = (await image.toByteData())!;
         bool white(double x, double y) {
-          final i = (y.round() * image.width + x.round()) * 4;
-          return bytes.getUint8(i) > 200 && bytes.getUint8(i + 1) > 200 && bytes.getUint8(i + 2) > 200;
+          final rgb = image.rgbAt(x.round(), y.round());
+          return (rgb >> 16) > 200 && (rgb >> 8 & 0xFF) > 200 && (rgb & 0xFF) > 200;
         }
 
         // Just inside the clip's rounded corner (a quarter circle in each
@@ -2302,6 +2316,37 @@ void main() {
             (last - r + dx, last - r + dy),
           ]) {
             expect(white(x, y), isFalse, reason: 'white at ${x.round()},${y.round()}');
+          }
+        }
+      });
+    });
+
+    testWidgets('have a picture whose blue is exactly the app bar blue', (tester) async {
+      await tester.runAsync(() async {
+        final image = await _Picture.load(ParkAndRideMateTile.asset);
+        // Every pixel inside the tile, clear of its softened edge and the
+        // white outside its rounded corners.
+        final margin = (image.width * 0.08).round();
+        final counts = <int, int>{};
+        for (var y = margin; y < image.height - margin; y++) {
+          for (var x = margin; x < image.width - margin; x++) {
+            final rgb = image.rgbAt(x, y);
+            counts[rgb] = (counts[rgb] ?? 0) + 1;
+          }
+        }
+        final total = counts.values.fold(0, (sum, n) => sum + n);
+        // The background is the most common colour, and it is the app's blue.
+        final mostCommon = counts.entries.reduce((a, b) => a.value >= b.value ? a : b).key;
+        expect(mostCommon, _brandRgb);
+        // No second blue: shades near it come only from softened edges around
+        // the figures and text, spread thinly over many colours. A patch or
+        // band of another blue would be one shade covering much of the tile.
+        int channelGap(int a, int b, int shift) => ((a >> shift & 0xFF) - (b >> shift & 0xFF)).abs();
+        for (final MapEntry(key: rgb, value: n) in counts.entries) {
+          final gap = [16, 8, 0].map((shift) => channelGap(rgb, _brandRgb, shift)).reduce(math.max);
+          if (gap > 0 && gap <= 40) {
+            expect(n / total, lessThan(0.01),
+                reason: '0x${rgb.toRadixString(16).padLeft(6, '0')} is a second blue');
           }
         }
       });
