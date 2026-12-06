@@ -55,31 +55,17 @@ class CarParkApi {
         'The car park data could not be loaded. Check your connection and try again.',
       );
     }
-    final status = response.statusCode;
-    if (status == 401 || status == 403) {
-      throw CarParkApiException('The car park service refused the request ($status).');
-    }
-    if (status == 429) {
-      throw CarParkApiException('The car park service is busy ($status). Please try again in a moment.');
-    }
-    if (status >= 500) {
-      throw CarParkApiException('The car park service is unavailable right now ($status). Please try again soon.');
-    }
-    if (status != 200) {
-      throw CarParkApiException('Car Park API returned $status.');
-    }
+    _checkStatus(response.statusCode, 'Car Park API');
 
     final List<CarPark> carParks;
     try {
-      // A reply that is not the list of car parks, such as an error page, is
-      // not readable, and is not shown as the raw error it would give.
       final list = jsonDecode(response.body) as List<dynamic>;
       carParks = [
         for (final item in list) CarPark.fromJson(item as Map<String, dynamic>),
       ].where((c) => c.spots > 0).toList();
-    } on FormatException {
-      throw CarParkApiException('The car park data was not readable. Please try again.');
-    } on TypeError {
+    } catch (_) {
+      // Whatever is wrong with a reply that is not the list of car parks, such
+      // as an error page, the screen shows this and not the raw error.
       throw CarParkApiException('The car park data was not readable. Please try again.');
     }
     if (carParks.isEmpty) {
@@ -114,16 +100,28 @@ class CarParkApi {
       // No signal, a dropped connection and the like.
       throw CarParkApiException('The history could not be loaded.');
     }
-    if (response.statusCode != 200) {
-      throw CarParkApiException(
-        'Car Park history returned ${response.statusCode}.',
-      );
-    }
+    _checkStatus(response.statusCode, 'Car Park history');
     try {
       return parseHistory(response.body);
-    } on FormatException {
+    } catch (_) {
       throw CarParkApiException('The car park history was not readable.');
     }
+  }
+
+  /// Throws, in plain words, unless the reply is a 200. [what] names the
+  /// request in the message for a status with nothing more to say.
+  static void _checkStatus(int status, String what) {
+    if (status == 200) return;
+    if (status == 401 || status == 403) {
+      throw CarParkApiException('The car park service refused the request ($status).');
+    }
+    if (status == 429) {
+      throw CarParkApiException('The car park service is busy ($status). Please try again in a moment.');
+    }
+    if (status >= 500) {
+      throw CarParkApiException('The car park service is unavailable right now ($status). Please try again soon.');
+    }
+    throw CarParkApiException('$what returned $status.');
   }
 
   /// The readings for each of the last [days] days before [today], one request

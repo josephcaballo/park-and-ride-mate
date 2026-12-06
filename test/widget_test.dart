@@ -4095,6 +4095,35 @@ void main() {
       }
     });
 
+    test('history failures are in plain words too', () async {
+      final messages = <int, Matcher>{
+        403: contains('refused'),
+        429: allOf(contains('busy'), contains('try again')),
+        502: allOf(contains('unavailable'), contains('try again')),
+        404: equals('Car Park history returned 404.'),
+      };
+      for (final MapEntry(key: status, value: matcher) in messages.entries) {
+        final api = CarParkApi(client: MockClient((request) async => http.Response('', status)));
+        await expectLater(
+          api.fetchHistory('1', DateTime(2026, 12, 5)),
+          throwsA(isA<CarParkApiException>().having((e) => e.message, 'message', matcher)),
+          reason: '$status',
+        );
+      }
+      // A reply that is not readable, whatever is wrong with it.
+      for (final body in ['<html>Error</html>', '"text"', '']) {
+        final api = CarParkApi(client: MockClient((request) async => http.Response(body, 200)));
+        await expectLater(
+          api.fetchHistory('1', DateTime(2026, 12, 5)),
+          throwsA(isA<CarParkApiException>().having((e) => e.message, 'message', contains('not readable'))),
+          reason: body,
+        );
+      }
+      // A reply with no readings in it is readable: there is just nothing.
+      final empty = CarParkApi(client: MockClient((request) async => http.Response('{"x": 1}', 200)));
+      expect(await empty.fetchHistory('1', DateTime(2026, 12, 5)), isEmpty);
+    });
+
     test('a refusal is reported without mentioning a key', () async {
       final api = CarParkApi(client: MockClient((request) async => http.Response('', 403)));
       await expectLater(
