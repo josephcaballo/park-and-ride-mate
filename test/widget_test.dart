@@ -2473,6 +2473,15 @@ void main() {
       expect(find.byType(SnackBar), findsNothing);
     });
 
+    testWidgets('the rows that leave the app say so to a screen reader', (tester) async {
+      final handle = tester.ensureSemantics();
+      await openSettings(tester);
+      for (final row in ['Privacy Policy', 'Send feedback']) {
+        expect(find.bySemanticsLabel(RegExp('$row.*Opens outside the app', dotAll: true)), findsOneWidget, reason: row);
+      }
+      handle.dispose();
+    });
+
     testWidgets('without a browser the privacy policy link is copied', (tester) async {
       final copied = mockClipboard(tester);
       await openSettings(tester, canOpen: false);

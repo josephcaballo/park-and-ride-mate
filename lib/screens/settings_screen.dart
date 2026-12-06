@@ -200,14 +200,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ListTile(
             leading: const Icon(Icons.privacy_tip_outlined),
             title: const Text('Privacy Policy'),
-            trailing: const Icon(Icons.open_in_new),
+            trailing: const Icon(Icons.open_in_new, semanticLabel: 'Opens outside the app'),
             onTap: _openPrivacyPolicy,
           ),
           ListTile(
             leading: const Icon(Icons.mail_outline),
             title: const Text('Send feedback'),
             subtitle: const Text(feedbackEmail),
-            trailing: const Icon(Icons.open_in_new),
+            trailing: const Icon(Icons.open_in_new, semanticLabel: 'Opens outside the app'),
             onTap: _sendFeedback,
           ),
         ],
