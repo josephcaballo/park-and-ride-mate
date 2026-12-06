@@ -11,7 +11,11 @@ import '../widgets/warnings.dart';
 /// Where feedback is sent.
 const feedbackEmail = 'feedback@parkandridemate.com';
 
-/// About the app, its version, and a way to send feedback.
+/// Where the privacy policy is published (the page is `docs/privacy-policy.html`).
+/// The store listings link to the same address.
+const privacyPolicyUrl = 'https://parkandridemate.com/privacy-policy';
+
+/// About the app, its version, the privacy policy, and a way to send feedback.
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
     super.key,
@@ -113,6 +117,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  Future<void> _openPrivacyPolicy() async {
+    final messenger = ScaffoldMessenger.of(context);
+    var opened = false;
+    try {
+      opened = await (widget.openLink ?? _launch)(Uri.parse(privacyPolicyUrl));
+    } catch (_) {
+      // Handled below, as when there is no browser.
+    }
+    if (opened) return;
+    // Without a browser, the address can still be used.
+    await Clipboard.setData(const ClipboardData(text: privacyPolicyUrl));
+    if (!messenger.mounted) return;
+    showWarning(
+      messenger,
+      WarningTopic.privacyPolicy,
+      'Could not open the privacy policy. The link $privacyPolicyUrl was copied.',
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
@@ -169,6 +192,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
               'Live car park data from Transport for NSW Open Data. Availability '
               'is an estimate and may differ from actual parking.',
             ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.privacy_tip_outlined),
+            title: const Text('Privacy Policy'),
+            trailing: const Icon(Icons.open_in_new),
+            onTap: _openPrivacyPolicy,
           ),
           ListTile(
             leading: const Icon(Icons.mail_outline),

@@ -6,6 +6,7 @@ enum WarningTopic {
   readingFavourites,
   savingFavourites,
   feedback,
+  privacyPolicy,
   savingTheme,
   openingMap,
 }
