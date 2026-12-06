@@ -71,6 +71,7 @@ State is held in `StatefulWidget`s, with two `ChangeNotifier`s owned by `MainScr
 
 ## Gotchas
 
+- The error screen prints the exception's message as it is, so `CarParkApi` must turn every failure (no signal, an unreadable reply, a busy or unavailable service) into a `CarParkApiException` with plain words, never a raw `SocketException` or type error.
 - API numbers arrive as strings. The feed has no accessible (disabled) parking field.
 - `Autocomplete` recomputes suggestions only when the text changes, so tapping a box that shows the current pick clears it.
 - A `Future` that may fail before `FutureBuilder` listens needs `..ignore()`.

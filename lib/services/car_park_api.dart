@@ -49,20 +49,39 @@ class CarParkApi {
       throw CarParkApiException(
         'The car park data took too long to load. Please try again.',
       );
-    }
-    if (response.statusCode == 401 || response.statusCode == 403) {
+    } on Exception {
+      // No signal, a dropped connection and the like.
       throw CarParkApiException(
-        'The car park service refused the request (${response.statusCode}).',
+        'The car park data could not be loaded. Check your connection and try again.',
       );
     }
-    if (response.statusCode != 200) {
-      throw CarParkApiException('Car Park API returned ${response.statusCode}.');
+    final status = response.statusCode;
+    if (status == 401 || status == 403) {
+      throw CarParkApiException('The car park service refused the request ($status).');
+    }
+    if (status == 429) {
+      throw CarParkApiException('The car park service is busy ($status). Please try again in a moment.');
+    }
+    if (status >= 500) {
+      throw CarParkApiException('The car park service is unavailable right now ($status). Please try again soon.');
+    }
+    if (status != 200) {
+      throw CarParkApiException('Car Park API returned $status.');
     }
 
-    final list = jsonDecode(response.body) as List<dynamic>;
-    final carParks = [
-      for (final item in list) CarPark.fromJson(item as Map<String, dynamic>),
-    ].where((c) => c.spots > 0).toList();
+    final List<CarPark> carParks;
+    try {
+      // A reply that is not the list of car parks, such as an error page, is
+      // not readable, and is not shown as the raw error it would give.
+      final list = jsonDecode(response.body) as List<dynamic>;
+      carParks = [
+        for (final item in list) CarPark.fromJson(item as Map<String, dynamic>),
+      ].where((c) => c.spots > 0).toList();
+    } on FormatException {
+      throw CarParkApiException('The car park data was not readable. Please try again.');
+    } on TypeError {
+      throw CarParkApiException('The car park data was not readable. Please try again.');
+    }
     if (carParks.isEmpty) {
       throw CarParkApiException('No car park data was returned.');
     }

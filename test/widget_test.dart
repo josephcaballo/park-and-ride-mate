@@ -1493,7 +1493,7 @@ void main() {
       ));
       await tester.pumpAndSettle();
       await _open(tester, 'Favourites');
-      expect(find.text('Car Park API returned 500.'), findsOneWidget);
+      expect(find.text('The car park service is unavailable right now (500). Please try again soon.'), findsOneWidget);
 
       online = true;
       await tap(tester, find.text('Retry'));
@@ -1842,7 +1842,7 @@ void main() {
       await refresh(tester);
       await answer(tester, requests[1], null);
       expect(find.text(warning), findsOneWidget);
-      expect(find.text('Car Park API returned 500.'), findsNothing);
+      expect(find.text('The car park service is unavailable right now (500). Please try again soon.'), findsNothing);
       expect(find.byType(Card), findsWidgets);
       expect(position().pixels, 300);
       await _open(tester, 'Home');
@@ -1875,7 +1875,7 @@ void main() {
     testWidgets('a failed first load shows only the error page', (tester) async {
       final requests = await pumpHeld(tester);
       await answer(tester, requests[0], null);
-      expect(find.text('Car Park API returned 500.'), findsOneWidget);
+      expect(find.text('The car park service is unavailable right now (500). Please try again soon.'), findsOneWidget);
       expect(find.byType(SnackBar), findsNothing);
     });
 
@@ -4039,6 +4039,60 @@ void main() {
       expectViaProxy(requests.single);
       expect(requests.single.url.path, '/v1/carpark/history');
       expect(requests.single.url.queryParameters, {'facility': '486', 'eventdate': '2026-12-05'});
+    });
+
+    test('no signal is reported in plain words, not as the raw error', () async {
+      for (final error in [
+        http.ClientException("SocketException: Failed host lookup: 'api.parkandridemate.com'"),
+        const SocketException('Network is unreachable'),
+      ]) {
+        final api = CarParkApi(client: MockClient((request) async => throw error));
+        await expectLater(
+          api.fetchAll(),
+          throwsA(isA<CarParkApiException>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('Check your connection'), isNot(contains('Socket')), isNot(contains('host'))),
+          )),
+        );
+      }
+    });
+
+    test('a reply that is not the list of car parks is not readable', () async {
+      for (final body in [
+        '<html><body>Error 1016</body></html>',
+        '{"error": "nope"}',
+        '[1, 2]',
+        '',
+      ]) {
+        final api = CarParkApi(client: MockClient((request) async => http.Response(body, 200)));
+        await expectLater(
+          api.fetchAll(),
+          throwsA(isA<CarParkApiException>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('not readable'), isNot(contains('subtype')), isNot(contains('Format'))),
+          )),
+          reason: body,
+        );
+      }
+    });
+
+    test('a busy or unavailable service says to try again', () async {
+      final messages = <int, Matcher>{
+        429: allOf(contains('busy'), contains('try again')),
+        500: allOf(contains('unavailable'), contains('try again')),
+        502: allOf(contains('unavailable'), contains('502')),
+        503: allOf(contains('unavailable'), contains('try again')),
+      };
+      for (final MapEntry(key: status, value: matcher) in messages.entries) {
+        final api = CarParkApi(client: MockClient((request) async => http.Response('', status)));
+        await expectLater(
+          api.fetchAll(),
+          throwsA(isA<CarParkApiException>().having((e) => e.message, 'message', matcher)),
+          reason: '$status',
+        );
+      }
     });
 
     test('a refusal is reported without mentioning a key', () async {
