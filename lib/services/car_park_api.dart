@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:http/http.dart' as http;
 
 import '../models/busy_times.dart';
@@ -16,27 +15,15 @@ class CarParkApiException implements Exception {
   String toString() => message;
 }
 
-/// Client for the TfNSW Car Park API.
+/// Client for the TfNSW Car Park API, reached through our own proxy.
 ///
-/// The key is read from `PARK_N_RIDE_API_KEY` in the project's `.env` file
-/// (bundled as an asset and loaded in `main`), falling back to
-/// `--dart-define=PARK_N_RIDE_API_KEY=...`.
+/// The proxy (a Cloudflare Worker) holds the TfNSW API key and passes on only
+/// the two requests used here, so the app carries no key and sends none.
 class CarParkApi {
-  CarParkApi({http.Client? client, String? apiKey})
-      : _client = client ?? http.Client(),
-        _apiKey = apiKey ?? _keyFromEnv();
+  CarParkApi({http.Client? client}) : _client = client ?? http.Client();
 
-  static String _keyFromEnv() {
-    const defined = String.fromEnvironment('PARK_N_RIDE_API_KEY');
-    if (defined.isNotEmpty) return defined;
-    return dotenv.isInitialized
-        ? (dotenv.maybeGet('PARK_N_RIDE_API_KEY') ?? '').trim()
-        : '';
-  }
-
-  static const _fullListUrl = 'https://api.transport.nsw.gov.au/v1/carpark/full-list';
-
-  static const _historyHost = 'api.transport.nsw.gov.au';
+  static const _host = 'api.parkandridemate.com';
+  static const _fullListPath = '/v1/carpark/full-list';
   static const _historyPath = '/v1/carpark/history';
 
   /// How long to wait for a reply.
@@ -50,22 +37,12 @@ class CarParkApi {
   static const _historyBudget = Duration(seconds: 20);
 
   final http.Client _client;
-  final String _apiKey;
-
-  bool get hasApiKey => _apiKey.isNotEmpty;
 
   /// Fetches every facility with its current occupancy in a single request.
   Future<List<CarPark>> fetchAll() async {
-    if (!hasApiKey) {
-      throw CarParkApiException(
-        'No API key. Add PARK_N_RIDE_API_KEY=<your key> to the .env file.',
-      );
-    }
-
     final http.Response response;
     try {
-      response = await _client.get(Uri.parse(_fullListUrl), headers: {
-        'Authorization': 'apikey $_apiKey',
+      response = await _client.get(Uri.https(_host, _fullListPath), headers: {
         'Accept': 'application/json',
       }).timeout(_timeLimit);
     } on TimeoutException {
@@ -74,7 +51,9 @@ class CarParkApi {
       );
     }
     if (response.statusCode == 401 || response.statusCode == 403) {
-      throw CarParkApiException('The API key was rejected (${response.statusCode}).');
+      throw CarParkApiException(
+        'The car park service refused the request (${response.statusCode}).',
+      );
     }
     if (response.statusCode != 200) {
       throw CarParkApiException('Car Park API returned ${response.statusCode}.');
@@ -90,33 +69,24 @@ class CarParkApi {
     return carParks;
   }
 
-  /// The readings kept for one car park on [day].
-  ///
-  /// NOTE: the request and reply formats of the history endpoint have not been
-  /// checked against a live key. [parseHistory] accepts several shapes.
+  /// The readings kept for one car park on [day]: a list with one reading
+  /// every minute or so, each with its `MessageDate` and `occupancy`.
+  /// [parseHistory] accepts other shapes as well.
   Future<List<OccupancyReading>> fetchHistory(
     String facilityId,
     DateTime day,
   ) async {
-    if (!hasApiKey) {
-      throw CarParkApiException(
-        'No API key. Add PARK_N_RIDE_API_KEY=<your key> to the .env file.',
-      );
-    }
     final month = day.month.toString().padLeft(2, '0');
     final date = '${day.year}-$month-${day.day.toString().padLeft(2, '0')}';
     final http.Response response;
     try {
       response = await _client
           .get(
-            Uri.https(_historyHost, _historyPath, {
+            Uri.https(_host, _historyPath, {
               'facility': facilityId,
               'eventdate': date,
             }),
-            headers: {
-              'Authorization': 'apikey $_apiKey',
-              'Accept': 'application/json',
-            },
+            headers: {'Accept': 'application/json'},
           )
           .timeout(_historyTimeLimit);
     } on TimeoutException {

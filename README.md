@@ -65,37 +65,24 @@ the app keeps using your last known position and says so.
 
 - [Flutter](https://docs.flutter.dev/get-started/install) with Dart SDK `^3.13.0`
 - An Android or iOS emulator/simulator, or a physical device
-- An API key from the
-  [TfNSW Open Data Hub](https://opendata.transport.nsw.gov.au/) with access to
-  the Car Park API
+- Internet access: car park data comes from `https://api.parkandridemate.com`
+  (see below). No API key is needed to build or run the app.
 
 ## Getting started
 
-1. Copy the example environment file. The app will not build without `.env`.
+```sh
+flutter pub get
+flutter run            # add -d <device-id> to pick a device
+```
 
-   ```sh
-   cp .env.example .env
-   ```
+### Where the data comes from
 
-2. Add your key to `.env`:
-
-   ```
-   PARK_N_RIDE_API_KEY=your_key_here
-   ```
-
-3. Install dependencies and run:
-
-   ```sh
-   flutter pub get
-   flutter run            # add -d <device-id> to pick a device
-   ```
-
-Alternatively, pass the key with
-`--dart-define=PARK_N_RIDE_API_KEY=your_key_here`, which takes precedence over
-`.env`. The `.env` file must still exist.
-
-> **Keep your key private.** `.env` is ignored by Git, but it is bundled into
-> the app, so anyone with a build can extract the key.
+The app does not call Transport for NSW (TfNSW) directly. It asks
+`api.parkandridemate.com`, a small Cloudflare Worker (the separate
+`park-and-ride-mate-api` project) that holds the TfNSW API key, passes on only
+the two requests the app uses (`/v1/carpark/full-list` and
+`/v1/carpark/history`) and caches the replies for a short time. This keeps the
+key out of the app, where anyone with a copy could extract it.
 
 Emulators and simulators often default to a location outside Australia, which
 leaves the nearby list empty. Set the location to somewhere in Sydney, such as
@@ -146,10 +133,8 @@ Android and iOS.
 
 ## Known limitations
 
-- The busy times use the Car Park API's history endpoint
-  (`/v1/carpark/history`), whose request and reply have not been checked against
-  a live key. If it differs, the graphs show "not available" until
-  `CarParkApi.fetchHistory` and `parseHistory` are adjusted.
+- The app depends on `api.parkandridemate.com` being up. If it is not, the
+  car park list cannot load, and the app says so.
 - The map uses OpenStreetMap's public tile server, meant for light use. Use a
   tile provider with a key before a wide release. Its User-Agent carries the
   app name and feedback address.

@@ -172,7 +172,7 @@ Future<void> _pumpScreen(
   });
   await tester.pumpWidget(MaterialApp(
     home: CarParkScreen(
-      api: CarParkApi(client: client, apiKey: 'test'),
+      api: CarParkApi(client: client),
       locationService: location ?? _FakeLocation(),
       routeService: _FakeRoutes(),
     ),
@@ -201,7 +201,7 @@ Future<void> _pumpMain(
   await tester.pumpWidget(MaterialApp(
     home: MainScreen(
       themeSetting: ThemeSetting(),
-      api: CarParkApi(client: client, apiKey: 'test'),
+      api: CarParkApi(client: client),
       locationService: location ?? _FakeLocation(),
     ),
   ));
@@ -1195,7 +1195,7 @@ void main() {
       final client = MockClient((request) async {
         requests++;
         throw http.ClientException(
-          "SocketException: Failed host lookup: 'api.transport.nsw.gov.au' "
+          "SocketException: Failed host lookup: 'api.parkandridemate.com' "
           '(OS Error: No address associated with hostname, errno = 7)',
           request.url,
         );
@@ -1203,7 +1203,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         home: MainScreen(
           themeSetting: ThemeSetting(),
-          api: CarParkApi(client: client, apiKey: 'test'),
+          api: CarParkApi(client: client),
           locationService: _FakeLocation(),
         ),
       ));
@@ -1450,7 +1450,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         home: MainScreen(
           themeSetting: ThemeSetting(),
-          api: CarParkApi(client: client, apiKey: 'test'),
+          api: CarParkApi(client: client),
           locationService: _FakeLocation(),
         ),
       ));
@@ -1487,7 +1487,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         home: MainScreen(
           themeSetting: ThemeSetting(),
-          api: CarParkApi(client: client, apiKey: 'test'),
+          api: CarParkApi(client: client),
           locationService: _FakeLocation(),
         ),
       ));
@@ -1581,7 +1581,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         home: MainScreen(
           themeSetting: ThemeSetting(),
-          api: CarParkApi(client: client, apiKey: 'test'),
+          api: CarParkApi(client: client),
           locationService: _FakeLocation(),
         ),
       ));
@@ -1789,7 +1789,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         home: MainScreen(
           themeSetting: ThemeSetting(),
-          api: CarParkApi(client: client, apiKey: 'test'),
+          api: CarParkApi(client: client),
           locationService: _FakeLocation(),
         ),
       ));
@@ -2204,7 +2204,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         home: MainScreen(
           themeSetting: ThemeSetting(),
-          api: CarParkApi(client: client, apiKey: 'test'),
+          api: CarParkApi(client: client),
           locationService: _FakeLocation(),
           openLink: (link) async {
             opened.add(link);
@@ -2484,7 +2484,7 @@ void main() {
       await tester.pumpWidget(MyApp(
         themeSetting: theme,
         home: MainScreen(
-          api: CarParkApi(client: client, apiKey: 'test'),
+          api: CarParkApi(client: client),
           locationService: _FakeLocation(),
           themeSetting: theme,
         ),
@@ -2888,7 +2888,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         home: MainScreen(
           themeSetting: ThemeSetting(),
-          api: CarParkApi(client: client, apiKey: 'test'),
+          api: CarParkApi(client: client),
           locationService: location ?? _FakeLocation(),
           openLink: openLink,
         ),
@@ -3146,7 +3146,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         home: MainScreen(
           themeSetting: ThemeSetting(),
-          api: CarParkApi(client: client, apiKey: 'test'),
+          api: CarParkApi(client: client),
           locationService: _FakeLocation(),
         ),
       ));
@@ -3194,7 +3194,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         home: MainScreen(
           themeSetting: ThemeSetting(),
-          api: CarParkApi(client: client, apiKey: 'test'),
+          api: CarParkApi(client: client),
           locationService: _FakeLocation(),
         ),
       ));
@@ -3228,7 +3228,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         home: MainScreen(
           themeSetting: ThemeSetting(),
-          api: CarParkApi(client: client, apiKey: 'test'),
+          api: CarParkApi(client: client),
           locationService: _FakeLocation(),
         ),
       ));
@@ -3289,7 +3289,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         home: MainScreen(
           themeSetting: ThemeSetting(),
-          api: CarParkApi(client: client, apiKey: 'test'),
+          api: CarParkApi(client: client),
           locationService: _FakeLocation(),
         ),
       ));
@@ -3394,7 +3394,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         home: MainScreen(
           themeSetting: ThemeSetting(),
-          api: CarParkApi(client: client, apiKey: 'test'),
+          api: CarParkApi(client: client),
           locationService: _FakeLocation(),
         ),
       ));
@@ -3426,7 +3426,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         home: MainScreen(
           themeSetting: ThemeSetting(),
-          api: CarParkApi(client: client, apiKey: 'test'),
+          api: CarParkApi(client: client),
           locationService: _FakeLocation(),
         ),
       ));
@@ -3457,7 +3457,6 @@ void main() {
         home: MainScreen(
           themeSetting: ThemeSetting(),
           api: CarParkApi(
-            apiKey: 'test',
             client: MockClient((request) async => request.url.path.contains('history')
                 ? http.Response(history(request.url.queryParameters['eventdate']!), 200)
                 : http.Response(jsonEncode(facilities), 200)),
@@ -3519,7 +3518,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         home: MainScreen(
           themeSetting: ThemeSetting(),
-          api: CarParkApi(client: client, apiKey: 'test'),
+          api: CarParkApi(client: client),
           locationService: _FakeLocation(),
         ),
       ));
@@ -3569,7 +3568,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         home: MainScreen(
           themeSetting: ThemeSetting(),
-          api: CarParkApi(client: client, apiKey: 'test'),
+          api: CarParkApi(client: client),
           locationService: _FakeLocation(),
         ),
       ));
@@ -3598,7 +3597,6 @@ void main() {
     test('says when it is loading, and only for the latest request', () async {
       final gates = <Completer<void>>[];
       final feed = CarParkFeed(CarParkApi(
-        apiKey: 'test',
         client: MockClient((request) async {
           final gate = Completer<void>();
           gates.add(gate);
@@ -3731,7 +3729,6 @@ void main() {
     test('history stops asking for more days once the budget is used', () async {
       var calls = 0;
       final api = CarParkApi(
-        apiKey: 'test',
         client: MockClient((request) async {
           calls++;
           return http.Response(
@@ -3766,7 +3763,7 @@ void main() {
           200,
         );
       });
-      final feed = CarParkFeed(CarParkApi(client: client, apiKey: 'test'));
+      final feed = CarParkFeed(CarParkApi(client: client));
       final carPark = CarPark.fromJson(_facility('1', 'Hills Showground', 'Castle Hill', '200', '50'));
       var firstGone = false;
       final first = feed.busyTimes(carPark, isCancelled: () => firstGone);
@@ -3782,7 +3779,6 @@ void main() {
     test('a shared run stops once nobody wants it', () async {
       var calls = 0;
       final api = CarParkApi(
-        apiKey: 'test',
         client: MockClient((request) async {
           calls++;
           return http.Response(
@@ -3821,7 +3817,7 @@ void main() {
           200,
         );
       });
-      final feed = CarParkFeed(CarParkApi(client: client, apiKey: 'test'));
+      final feed = CarParkFeed(CarParkApi(client: client));
       final carPark = CarPark.fromJson(_facility('1', 'Hills Showground', 'Castle Hill', '200', '50'));
       await feed.busyTimes(carPark);
       expect(calls, 7);
@@ -3836,7 +3832,6 @@ void main() {
     test('history asks for the days before the date in NSW', () async {
       final dates = <String>[];
       final api = CarParkApi(
-        apiKey: 'test',
         client: MockClient((request) async {
           dates.add(request.url.queryParameters['eventdate']!);
           return http.Response(
@@ -3906,7 +3901,6 @@ void main() {
     test('history carries on past a day lost to a network error', () async {
       var calls = 0;
       final api = CarParkApi(
-        apiKey: 'test',
         client: MockClient((request) async {
           calls++;
           if (calls == 4) throw http.ClientException('connection lost');
@@ -3926,7 +3920,6 @@ void main() {
 
     test('a network error on the first day is an API exception', () async {
       final api = CarParkApi(
-        apiKey: 'test',
         client: MockClient((request) async => throw http.ClientException('no signal')),
       );
       await expectLater(api.fetchRecentHistory('1'), throwsA(isA<CarParkApiException>()));
@@ -3936,7 +3929,6 @@ void main() {
       var calls = 0;
       var cancelled = false;
       final api = CarParkApi(
-        apiKey: 'test',
         client: MockClient((request) async {
           calls++;
           cancelled = true;
@@ -3980,7 +3972,6 @@ void main() {
     test('history is unavailable if the first day fails, but a later gap is skipped', () async {
       var calls = 0;
       final api = CarParkApi(
-        apiKey: 'test',
         client: MockClient((request) async {
           calls++;
           return calls == 3
@@ -3999,7 +3990,6 @@ void main() {
       expect(await api.fetchRecentHistory('1'), hasLength(6));
 
       final broken = CarParkApi(
-        apiKey: 'test',
         client: MockClient((request) async {
           calls++;
           return http.Response('no', 404);
@@ -4008,6 +3998,81 @@ void main() {
       calls = 0;
       await expectLater(broken.fetchRecentHistory('1'), throwsA(isA<CarParkApiException>()));
       expect(calls, 1);
+    });
+  });
+
+  group('the car park API', () {
+    // The proxy holds the TfNSW key, so the app sends none, and asks only the
+    // proxy: a key or another host in a request would be a leak or a regression.
+    void expectViaProxy(http.Request request) {
+      expect(request.url.scheme, 'https');
+      expect(request.url.host, 'api.parkandridemate.com');
+      final names = request.headers.keys.map((name) => name.toLowerCase());
+      expect(names, isNot(contains('authorization')));
+      expect(request.url.toString().toLowerCase(), isNot(contains('apikey')));
+    }
+
+    test('asks for the car parks through the proxy, without a key', () async {
+      final requests = <http.Request>[];
+      final api = CarParkApi(
+        client: MockClient((request) async {
+          requests.add(request);
+          return http.Response(jsonEncode([_facility('1', 'A', 'S', '10', '1')]), 200);
+        }),
+      );
+      expect(await api.fetchAll(), hasLength(1));
+      expect(requests, hasLength(1));
+      expectViaProxy(requests.single);
+      expect(requests.single.url.path, '/v1/carpark/full-list');
+    });
+
+    test('asks for a day of history through the proxy, without a key', () async {
+      final requests = <http.Request>[];
+      final api = CarParkApi(
+        client: MockClient((request) async {
+          requests.add(request);
+          return http.Response('[]', 200);
+        }),
+      );
+      await api.fetchHistory('486', DateTime(2026, 12, 5));
+      expect(requests, hasLength(1));
+      expectViaProxy(requests.single);
+      expect(requests.single.url.path, '/v1/carpark/history');
+      expect(requests.single.url.queryParameters, {'facility': '486', 'eventdate': '2026-12-05'});
+    });
+
+    test('a refusal is reported without mentioning a key', () async {
+      final api = CarParkApi(client: MockClient((request) async => http.Response('', 403)));
+      await expectLater(
+        api.fetchAll(),
+        throwsA(isA<CarParkApiException>().having(
+          (error) => error.message.toLowerCase(),
+          'message',
+          allOf(contains('403'), isNot(contains('key'))),
+        )),
+      );
+    });
+
+    test('reads a day of history as the real service returns it', () {
+      // Two readings from a real reply (Ashfield, 2026-12-05), trimmed.
+      const reply = '''[
+        {"tsn": "213110", "time": "849744151", "spots": "228",
+         "zones": [{"spots": "228", "zone_id": "1", "zone_name": "MainArea", "parent_zone_id": "0",
+           "occupancy": {"loop": "19", "total": null, "monthlies": "0", "open_gate": null, "transients": "63"}}],
+         "ParkID": 1,
+         "location": {"suburb": "Ashfield", "address": "Brown Street", "latitude": "-33.888104", "longitude": "151.126577"},
+         "occupancy": {"loop": null, "total": "19", "monthlies": "0", "open_gate": "0", "transients": "66"},
+         "MessageDate": "2026-12-05T00:02:31", "facility_id": "486",
+         "facility_name": "Park&Ride - Ashfield", "tfnsw_facility_id": "486"},
+        {"tsn": "213110", "time": "849830038", "spots": "228", "zones": [], "ParkID": 1,
+         "occupancy": {"loop": null, "total": "45", "monthlies": "0", "open_gate": "0", "transients": "89"},
+         "MessageDate": "2026-12-05T23:53:58", "facility_id": "486",
+         "facility_name": "Park&Ride - Ashfield", "tfnsw_facility_id": "486"}
+      ]''';
+      final readings = CarParkApi.parseHistory(reply);
+      expect(readings.map((reading) => reading.time),
+          [DateTime(2026, 12, 5, 0, 2, 31), DateTime(2026, 12, 5, 23, 53, 58)]);
+      expect(readings.map((reading) => reading.occupied), [19, 45]);
     });
   });
 }

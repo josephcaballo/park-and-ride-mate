@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 import 'brand.dart';
 import 'screens/main_screen.dart';
@@ -8,7 +7,6 @@ import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await dotenv.load(isOptional: true);
   // Before the first frame, so that Flutter does not draw the wrong theme.
   final themeSetting = ThemeSetting();
   await themeSetting.load();
