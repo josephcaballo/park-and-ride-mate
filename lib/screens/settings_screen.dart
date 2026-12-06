@@ -100,40 +100,44 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final body = Uri.encodeComponent('\n\n---\nApp version: $version');
     final link = Uri(scheme: 'mailto', path: feedbackEmail, query: 'subject=$subject&body=$body');
 
+    // Without an email app, such as on an emulator, the address can still be used.
+    await _openOrCopy(
+      messenger,
+      link,
+      copy: feedbackEmail,
+      topic: WarningTopic.feedback,
+      message: 'No email app found. The address $feedbackEmail was copied.',
+    );
+  }
+
+  Future<void> _openPrivacyPolicy() => _openOrCopy(
+        ScaffoldMessenger.of(context),
+        Uri.parse(privacyPolicyUrl),
+        // Without a browser, the address can still be used.
+        copy: privacyPolicyUrl,
+        topic: WarningTopic.privacyPolicy,
+        message: 'Could not open the privacy policy. The link $privacyPolicyUrl was copied.',
+      );
+
+  /// Opens [link]. If nothing can, or opening it fails, copies [copy] and says
+  /// so under [topic]. The [messenger] is taken by the caller before any wait.
+  Future<void> _openOrCopy(
+    ScaffoldMessengerState messenger,
+    Uri link, {
+    required String copy,
+    required WarningTopic topic,
+    required String message,
+  }) async {
     var opened = false;
     try {
       opened = await (widget.openLink ?? _launch)(link);
     } catch (_) {
-      // Handled below, as when there is no email app.
+      // Handled below, as when nothing can open it.
     }
     if (opened) return;
-    // Without an email app, such as on an emulator, the address can still be used.
-    await Clipboard.setData(const ClipboardData(text: feedbackEmail));
+    await Clipboard.setData(ClipboardData(text: copy));
     if (!messenger.mounted) return;
-    showWarning(
-      messenger,
-      WarningTopic.feedback,
-      'No email app found. The address $feedbackEmail was copied.',
-    );
-  }
-
-  Future<void> _openPrivacyPolicy() async {
-    final messenger = ScaffoldMessenger.of(context);
-    var opened = false;
-    try {
-      opened = await (widget.openLink ?? _launch)(Uri.parse(privacyPolicyUrl));
-    } catch (_) {
-      // Handled below, as when there is no browser.
-    }
-    if (opened) return;
-    // Without a browser, the address can still be used.
-    await Clipboard.setData(const ClipboardData(text: privacyPolicyUrl));
-    if (!messenger.mounted) return;
-    showWarning(
-      messenger,
-      WarningTopic.privacyPolicy,
-      'Could not open the privacy policy. The link $privacyPolicyUrl was copied.',
-    );
+    showWarning(messenger, topic, message);
   }
 
   @override
