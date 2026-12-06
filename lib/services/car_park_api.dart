@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:http/http.dart' as http;
 
 import '../models/busy_times.dart';
@@ -16,27 +15,15 @@ class CarParkApiException implements Exception {
   String toString() => message;
 }
 
-/// Client for the TfNSW Car Park API.
+/// Client for the TfNSW Car Park API, reached through our own proxy.
 ///
-/// The key is read from `PARK_N_RIDE_API_KEY` in the project's `.env` file
-/// (bundled as an asset and loaded in `main`), falling back to
-/// `--dart-define=PARK_N_RIDE_API_KEY=...`.
+/// The proxy (a Cloudflare Worker) holds the TfNSW API key and passes on only
+/// the two requests used here, so the app carries no key and sends none.
 class CarParkApi {
-  CarParkApi({http.Client? client, String? apiKey})
-      : _client = client ?? http.Client(),
-        _apiKey = apiKey ?? _keyFromEnv();
+  CarParkApi({http.Client? client}) : _client = client ?? http.Client();
 
-  static String _keyFromEnv() {
-    const defined = String.fromEnvironment('PARK_N_RIDE_API_KEY');
-    if (defined.isNotEmpty) return defined;
-    return dotenv.isInitialized
-        ? (dotenv.maybeGet('PARK_N_RIDE_API_KEY') ?? '').trim()
-        : '';
-  }
-
-  static const _fullListUrl = 'https://api.transport.nsw.gov.au/v1/carpark/full-list';
-
-  static const _historyHost = 'api.transport.nsw.gov.au';
+  static const _host = 'api.parkandridemate.com';
+  static const _fullListPath = '/v1/carpark/full-list';
   static const _historyPath = '/v1/carpark/history';
 
   /// How long to wait for a reply.
@@ -50,73 +37,61 @@ class CarParkApi {
   static const _historyBudget = Duration(seconds: 20);
 
   final http.Client _client;
-  final String _apiKey;
-
-  bool get hasApiKey => _apiKey.isNotEmpty;
 
   /// Fetches every facility with its current occupancy in a single request.
   Future<List<CarPark>> fetchAll() async {
-    if (!hasApiKey) {
-      throw CarParkApiException(
-        'No API key. Add PARK_N_RIDE_API_KEY=<your key> to the .env file.',
-      );
-    }
-
     final http.Response response;
     try {
-      response = await _client.get(Uri.parse(_fullListUrl), headers: {
-        'Authorization': 'apikey $_apiKey',
+      response = await _client.get(Uri.https(_host, _fullListPath), headers: {
         'Accept': 'application/json',
       }).timeout(_timeLimit);
     } on TimeoutException {
       throw CarParkApiException(
         'The car park data took too long to load. Please try again.',
       );
+    } on Exception {
+      // No signal, a dropped connection and the like.
+      throw CarParkApiException(
+        'The car park data could not be loaded. Check your connection and try again.',
+      );
     }
-    if (response.statusCode == 401 || response.statusCode == 403) {
-      throw CarParkApiException('The API key was rejected (${response.statusCode}).');
-    }
-    if (response.statusCode != 200) {
-      throw CarParkApiException('Car Park API returned ${response.statusCode}.');
-    }
+    _checkStatus(response.statusCode, 'Car Park API');
 
-    final list = jsonDecode(response.body) as List<dynamic>;
-    final carParks = [
-      for (final item in list) CarPark.fromJson(item as Map<String, dynamic>),
-    ].where((c) => c.spots > 0).toList();
+    final List<CarPark> carParks;
+    try {
+      final list = jsonDecode(response.body) as List<dynamic>;
+      carParks = [
+        for (final item in list) CarPark.fromJson(item as Map<String, dynamic>),
+      ].where((c) => c.spots > 0).toList();
+    } catch (_) {
+      // Whatever is wrong with a reply that is not the list of car parks, such
+      // as an error page, the screen shows this and not the raw error.
+      throw CarParkApiException('The car park data was not readable. Please try again.');
+    }
     if (carParks.isEmpty) {
       throw CarParkApiException('No car park data was returned.');
     }
     return carParks;
   }
 
-  /// The readings kept for one car park on [day].
-  ///
-  /// NOTE: the request and reply formats of the history endpoint have not been
-  /// checked against a live key. [parseHistory] accepts several shapes.
+  /// The readings kept for one car park on [day]: a list with one reading
+  /// every minute or so, each with its `MessageDate` and `occupancy`.
+  /// [parseHistory] accepts other shapes as well.
   Future<List<OccupancyReading>> fetchHistory(
     String facilityId,
     DateTime day,
   ) async {
-    if (!hasApiKey) {
-      throw CarParkApiException(
-        'No API key. Add PARK_N_RIDE_API_KEY=<your key> to the .env file.',
-      );
-    }
     final month = day.month.toString().padLeft(2, '0');
     final date = '${day.year}-$month-${day.day.toString().padLeft(2, '0')}';
     final http.Response response;
     try {
       response = await _client
           .get(
-            Uri.https(_historyHost, _historyPath, {
+            Uri.https(_host, _historyPath, {
               'facility': facilityId,
               'eventdate': date,
             }),
-            headers: {
-              'Authorization': 'apikey $_apiKey',
-              'Accept': 'application/json',
-            },
+            headers: {'Accept': 'application/json'},
           )
           .timeout(_historyTimeLimit);
     } on TimeoutException {
@@ -125,16 +100,28 @@ class CarParkApi {
       // No signal, a dropped connection and the like.
       throw CarParkApiException('The history could not be loaded.');
     }
-    if (response.statusCode != 200) {
-      throw CarParkApiException(
-        'Car Park history returned ${response.statusCode}.',
-      );
-    }
+    _checkStatus(response.statusCode, 'Car Park history');
     try {
       return parseHistory(response.body);
-    } on FormatException {
+    } catch (_) {
       throw CarParkApiException('The car park history was not readable.');
     }
+  }
+
+  /// Throws, in plain words, unless the reply is a 200. [what] names the
+  /// request in the message for a status with nothing more to say.
+  static void _checkStatus(int status, String what) {
+    if (status == 200) return;
+    if (status == 401 || status == 403) {
+      throw CarParkApiException('The car park service refused the request ($status).');
+    }
+    if (status == 429) {
+      throw CarParkApiException('The car park service is busy ($status). Please try again in a moment.');
+    }
+    if (status >= 500) {
+      throw CarParkApiException('The car park service is unavailable right now ($status). Please try again soon.');
+    }
+    throw CarParkApiException('$what returned $status.');
   }
 
   /// The readings for each of the last [days] days before [today], one request

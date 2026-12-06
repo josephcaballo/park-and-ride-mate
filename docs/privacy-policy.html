@@ -60,8 +60,10 @@
 <div class="summary">
   <p><strong>In short:</strong> Park&amp;Ride Mate has no accounts, no ads and no
   analytics. Your location is used on your phone to find nearby car parks and
-  is never sent to us or stored. We don't run a server that holds your
-  information.</p>
+  is never sent to us or stored. The small service we run to fetch car park
+  data doesn't ask who you are or build profiles of users. Like any web
+  service, it sees your IP address, and its host Cloudflare keeps routine
+  request logs for 7 days.</p>
 </div>
 
 <p>Park&amp;Ride Mate (&ldquo;the app&rdquo;) shows free spaces at Park&amp;Ride
@@ -102,9 +104,9 @@ None of them receives your location.</p>
   </thead>
   <tbody>
     <tr>
-      <td>Transport for NSW (Open Data Car Park API)</td>
+      <td>Our car park data service (api.parkandridemate.com), hosted by Cloudflare, which gets the data from Transport for NSW Open Data</td>
       <td>The list of car parks, their free spaces and busy times</td>
-      <td>Your IP address, and the app's access key, which is the same for every user. For busy times, the car park and date being looked at.</td>
+      <td>Your IP address, and for busy times the car park and date being looked at. Cloudflare keeps logs of the requests to our service (the request, our reply and technical details, which can include IP addresses) for 7 days, then they are deleted. We use them only to keep the service running, not to identify or track people. Transport for NSW sees our service, not you.</td>
     </tr>
     <tr>
       <td>OpenStreetMap (map tiles)</td>
@@ -126,7 +128,7 @@ None of them receives your location.</p>
 
 <p>We don't control how these services handle the information they receive. See
 the privacy policies of
-<a href="https://www.transport.nsw.gov.au/">Transport for NSW</a>,
+<a href="https://www.cloudflare.com/privacypolicy/">Cloudflare</a>,
 the <a href="https://osmfoundation.org/wiki/Privacy_Policy">OpenStreetMap Foundation</a>,
 <a href="https://policies.google.com/privacy">Google</a> and
 <a href="https://www.waze.com/legal/privacy">Waze</a>.</p>
@@ -135,7 +137,7 @@ the <a href="https://osmfoundation.org/wiki/Privacy_Policy">OpenStreetMap Founda
 <ul>
   <li>We don't have user accounts and don't ask for your name, email or phone number.</li>
   <li>We don't use analytics, crash reporting, advertising or tracking tools.</li>
-  <li>We don't sell or share your information. Other than feedback emails you choose to send, we don't collect any, so there is nothing to sell or share.</li>
+  <li>We don't sell or share your information. Other than feedback emails you choose to send, and the routine request logs described above, we don't collect any, so there is nothing to sell or share.</li>
 </ul>
 
 <h2>Feedback emails</h2>

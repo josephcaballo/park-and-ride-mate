@@ -17,14 +17,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Configuration
 
-- The API key is `PARK_N_RIDE_API_KEY`, read from `--dart-define` if given, otherwise from `.env`.
-- `.env` is declared as an asset in `pubspec.yaml`, so it must exist (it may be empty for tests) or builds fail. Copy `.env.example`. Never commit or print its contents.
+- The app holds no API key. Car park data comes from `https://api.parkandridemate.com` (`CarParkApi._host`), a Cloudflare Worker in the separate project `park-and-ride-mate-api` that keeps the TfNSW key, allows only `GET /v1/carpark/full-list` and `/v1/carpark/history`, and caches replies for 60 and 600 seconds. The app must never send a key or an `Authorization` header, and must not call TfNSW directly; tests check this. There is no `.env` (a local one from before can be deleted).
 
 ## Architecture
 
 State is held in `StatefulWidget`s, with two `ChangeNotifier`s owned by `MainScreen` for what the pages share. There is no state management or routing package.
 
-- `lib/main.dart` — loads `.env` and the saved theme, then starts `MyApp`, which builds the light and dark `MaterialApp` (rebuilt when the choice changes) around `MainScreen`.
+- `lib/main.dart` — loads the saved theme, then starts `MyApp`, which builds the light and dark `MaterialApp` (rebuilt when the choice changes) around `MainScreen`.
 - `lib/brand.dart` — shared brand colours; `brandBlueOn(context)` for blue icons and text on the page.
 - `lib/theme.dart` — `buildTheme`, the one deep purple seed in light and dark.
 - `lib/services/theme_setting.dart` — `ThemeSetting`, the light/dark/system choice saved with `SharedPreferencesAsync`. `main` loads it before `runApp`, so Flutter's first frame has the right theme. The native launch screen (Android `styles.xml`, iOS LaunchScreen) follows the phone, which cannot be helped.
@@ -36,7 +35,7 @@ State is held in `StatefulWidget`s, with two `ChangeNotifier`s owned by `MainScr
 - `lib/services/favourites.dart` — `Favourites`, ordered facility ids saved with `SharedPreferencesAsync`.
 - `lib/widgets/` — the car park card (with its favourite button), `CarParksView` (loading, error and refresh states), the centred message view, `ParkAndRideMateTile` (the whole picture in `assets/images/park_and_ride_mate.png`, which stands for the app's title on Settings, read as "Park and Ride Mate"; it is square, its blue is exactly `brandBlue`, and its white corners must fall outside the clip, which tests check) and `ParkAndRideMateLogo` (the two mates in `assets/images/park_and_ride_mate_icon.png`, drawn on `brandBlue` so it needs no tile, left of the title texts on Home, which read "Park&Ride" over "MATE" cut out of an amber pill in `brandNavy`, as the brand blue is too light for small text there; the title is one semantics label, "Park and Ride Mate"; the icon's background must stay exactly `brandBlue`, which a test checks), the snack bar warnings and `SlidingPages`.
 - `lib/models/car_park.dart` — `CarPark` parsing and availability rules.
-- `lib/services/car_park_api.dart` — one request to `/v1/carpark/full-list`, limited to 20 seconds; drops facilities with no spaces.
+- `lib/services/car_park_api.dart` — one request to `/v1/carpark/full-list` on the proxy, limited to 20 seconds; drops facilities with no spaces.
 - `lib/services/location_service.dart` — device position through `geolocator`, with a 15 second limit.
 - `lib/services/route_service.dart` — driving estimates from the public OSRM demo server. Its call is commented out (see the TODO in the screen); only `TravelEstimate` is in use. Re-enabling it sends the user's location to that server.
 - `lib/screens/car_park_screen.dart` — screen state plus the private widgets for the search box and distance line.
@@ -67,11 +66,12 @@ State is held in `StatefulWidget`s, with two `ChangeNotifier`s owned by `MainScr
 - If favourites cannot be read, a heart retries and only ever adds. A failed save is reported with a retry.
 
 - Card tap opens the details; the heart and a touch-and-hold on Favourites must keep working. The details page follows refreshes (it looks the car park up again by id in the feed's latest data). Its refresh button, opposite the name, refreshes the feed (so both pages) and the distance, and shows a spinner while the feed's request is pending (`CarParkFeed.loading`, a `ValueListenable` that changes when the latest request starts and ends, so also if the page opened during one; the feed's own listeners hear only that a refresh started, so do not make it notify at the end); a failure is warned of by `MainScreen`. It also reloads the busy times if they failed or have days missing (`BusyTimes.complete`), and otherwise leaves them (kept for 30 minutes), and looks the position up again after a lookup already running.
-- Busy times: the past 7 days hold one day for each weekday, so each weekday's graph is that one day, not an average over weeks. `CarParkFeed.busyTimes` keeps each car park's result for 30 minutes (failures and results with days missing are not kept). `CarParkApi.fetchRecentHistory` makes one history request per day for the past 7 days, one at a time, and stops when the page is left (`isCancelled`). If the first fails, the history is unavailable; later days that fail, including network errors, are skipped, and no more days are asked for after 20 seconds. Times are taken as the car park's own clock (any zone in them is dropped), and "today" is NSW time (`nswTime`), not the phone's. The history request and reply format is unverified (see README); `parseHistory` is deliberately tolerant.
+- Busy times: the past 7 days hold one day for each weekday, so each weekday's graph is that one day, not an average over weeks. `CarParkFeed.busyTimes` keeps each car park's result for 30 minutes (failures and results with days missing are not kept). `CarParkApi.fetchRecentHistory` makes one history request per day for the past 7 days, one at a time, and stops when the page is left (`isCancelled`). If the first fails, the history is unavailable; later days that fail, including network errors, are skipped, and no more days are asked for after 20 seconds. Times are taken as the car park's own clock (any zone in them is dropped), and "today" is NSW time (`nswTime`), not the phone's. The history reply was checked against the live service on 2026-12-06: a list of about 1,500 readings a day, each with `MessageDate` and a top-level `occupancy.total` (the `loop` and `total` in each zone are different numbers, not used); `parseHistory` stays deliberately tolerant of other shapes.
 - All pages look up the position through one `LocationLookup` (`lib/services/location_lookup.dart`), which shares the answer to a request already running, except that a request that may prompt waits for one that may not, and then runs. The details page asks with `askPermission: false`; only its Retry may prompt. The map is wrapped in `IgnorePointer` so that the page scrolls over it.
 
 ## Gotchas
 
+- The error screen prints the exception's message as it is, so `CarParkApi` must turn every failure (no signal, an unreadable reply, a busy or unavailable service) into a `CarParkApiException` with plain words, never a raw `SocketException` or type error.
 - API numbers arrive as strings. The feed has no accessible (disabled) parking field.
 - `Autocomplete` recomputes suggestions only when the text changes, so tapping a box that shows the current pick clears it.
 - A `Future` that may fail before `FutureBuilder` listens needs `..ignore()`.
