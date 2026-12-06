@@ -36,9 +36,10 @@ South Wales, using live data from the Transport for NSW (TfNSW) Car Park API.
   System/Auto mode, which follows the phone's setting. The choice is saved, and
   applies as soon as the app draws. Android's launch screen, a moment before
   that, follows the phone's setting.
-- **Settings:** about the app, its version and a link to email feedback to
-  `feedback@parkandridemate.com`. Without an email
-  app, the address is copied instead.
+- **Settings:** about the app, its version, a link to the privacy policy
+  (`https://parkandridemate.com/privacy-policy`) and a link to email feedback to
+  `feedback@parkandridemate.com`. Without a browser or an email app, the link
+  or address is copied instead.
 
 ### Status colours
 

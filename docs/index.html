@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Park&amp;Ride Mate – free spaces at NSW Park&amp;Ride car parks</title>
+<meta name="description" content="See how many spaces are free at Park&amp;Ride car parks across New South Wales, before you leave home.">
+<link rel="icon" href="park-and-ride-mate.png" type="image/png">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #ffffff;
+    --text: #1b1f27;
+    --muted: #556070;
+    --accent: #1565c0;
+    --rule: #d9dee6;
+    --card: #eef4fc;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12161c;
+      --text: #e6eaf0;
+      --muted: #a2adbb;
+      --accent: #7db4ff;
+      --rule: #2b333e;
+      --card: #18212d;
+    }
+  }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 42rem; margin: 0 auto; padding: 2.5rem 1rem 3rem; }
+  .hero { text-align: center; }
+  /* 16% rounds the picture's corners as the app does, hiding its white corners. */
+  .hero img { width: 128px; height: 128px; border-radius: 16%; }
+  h1 { font-size: 2rem; line-height: 1.2; margin: 1rem 0 .5rem; }
+  .lead { font-size: 1.15rem; color: var(--muted); margin: 0 auto; max-width: 32rem; }
+  h2 { font-size: 1.2rem; margin: 2.4rem 0 .6rem; }
+  ul { padding-left: 1.3rem; }
+  li { margin: .45rem 0; }
+  a { color: var(--accent); }
+  .note { background: var(--card); border-radius: 8px; padding: .6rem 1.1rem; margin-top: 2.4rem; }
+  footer { border-top: 1px solid var(--rule); margin-top: 2.5rem; padding-top: 1.2rem; color: var(--muted); font-size: .95rem; }
+  footer a { margin-right: 1rem; }
+</style>
+</head>
+<body>
+<main>
+
+<div class="hero">
+  <img src="park-and-ride-mate.png" alt="The Park&amp;Ride Mate logo: two friends with their arms around each other">
+  <h1>Park&amp;Ride Mate</h1>
+  <p class="lead">See how many spaces are free at Park&amp;Ride car parks across
+  New South Wales, before you leave home.</p>
+</div>
+
+<h2>What it does</h2>
+<ul>
+  <li><strong>Nearby car parks first.</strong> Car parks within 20 km of you,
+  nearest first, each with its free spaces and how full it is.</li>
+  <li><strong>Search any car park.</strong> Look up a suburb or a car park by
+  name, wherever it is.</li>
+  <li><strong>Favourites.</strong> Keep the car parks you use in your own
+  order, and see them at any distance.</li>
+  <li><strong>Busy times.</strong> For each day of the week, see which hours a
+  car park is usually busy.</li>
+  <li><strong>On the map.</strong> Open a car park in Google Maps or Waze to get
+  there.</li>
+  <li><strong>Light and dark mode.</strong></li>
+</ul>
+
+<h2>Your privacy</h2>
+<p>Your location is used on your phone to find nearby car parks. It is never
+sent to us or saved. There are no accounts, no ads and no analytics. Like any
+web service, our data service sees your IP address. Read the
+<a href="privacy-policy.html">privacy policy</a> for the details.</p>
+
+<div class="note">
+  <p>Park&amp;Ride Mate is an independent app, not an official Transport for NSW
+  service. Car park data comes from
+  <a href="https://opendata.transport.nsw.gov.au/">Transport for NSW Open Data</a>.
+  Availability is an estimate and may differ from actual parking.</p>
+</div>
+
+<footer>
+  <a href="privacy-policy.html">Privacy policy</a>
+  <a href="mailto:feedback@parkandridemate.com">feedback@parkandridemate.com</a>
+</footer>
+
+</main>
+</body>
+</html>

@@ -11,7 +11,11 @@ import '../widgets/warnings.dart';
 /// Where feedback is sent.
 const feedbackEmail = 'feedback@parkandridemate.com';
 
-/// About the app, its version, and a way to send feedback.
+/// Where the privacy policy is published (the page is `docs/privacy-policy.html`).
+/// The store listings link to the same address.
+const privacyPolicyUrl = 'https://parkandridemate.com/privacy-policy';
+
+/// About the app, its version, the privacy policy, and a way to send feedback.
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
     super.key,
@@ -96,21 +100,44 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final body = Uri.encodeComponent('\n\n---\nApp version: $version');
     final link = Uri(scheme: 'mailto', path: feedbackEmail, query: 'subject=$subject&body=$body');
 
+    // Without an email app, such as on an emulator, the address can still be used.
+    await _openOrCopy(
+      messenger,
+      link,
+      copy: feedbackEmail,
+      topic: WarningTopic.feedback,
+      message: 'No email app found. The address $feedbackEmail was copied.',
+    );
+  }
+
+  Future<void> _openPrivacyPolicy() => _openOrCopy(
+        ScaffoldMessenger.of(context),
+        Uri.parse(privacyPolicyUrl),
+        // Without a browser, the address can still be used.
+        copy: privacyPolicyUrl,
+        topic: WarningTopic.privacyPolicy,
+        message: 'Could not open the privacy policy. The link $privacyPolicyUrl was copied.',
+      );
+
+  /// Opens [link]. If nothing can, or opening it fails, copies [copy] and says
+  /// so under [topic]. The [messenger] is taken by the caller before any wait.
+  Future<void> _openOrCopy(
+    ScaffoldMessengerState messenger,
+    Uri link, {
+    required String copy,
+    required WarningTopic topic,
+    required String message,
+  }) async {
     var opened = false;
     try {
       opened = await (widget.openLink ?? _launch)(link);
     } catch (_) {
-      // Handled below, as when there is no email app.
+      // Handled below, as when nothing can open it.
     }
     if (opened) return;
-    // Without an email app, such as on an emulator, the address can still be used.
-    await Clipboard.setData(const ClipboardData(text: feedbackEmail));
+    await Clipboard.setData(ClipboardData(text: copy));
     if (!messenger.mounted) return;
-    showWarning(
-      messenger,
-      WarningTopic.feedback,
-      'No email app found. The address $feedbackEmail was copied.',
-    );
+    showWarning(messenger, topic, message);
   }
 
   @override
@@ -171,10 +198,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
           ListTile(
+            leading: const Icon(Icons.privacy_tip_outlined),
+            title: const Text('Privacy Policy'),
+            trailing: const Icon(Icons.open_in_new, semanticLabel: 'Opens outside the app'),
+            onTap: _openPrivacyPolicy,
+          ),
+          ListTile(
             leading: const Icon(Icons.mail_outline),
             title: const Text('Send feedback'),
             subtitle: const Text(feedbackEmail),
-            trailing: const Icon(Icons.open_in_new),
+            trailing: const Icon(Icons.open_in_new, semanticLabel: 'Opens outside the app'),
             onTap: _sendFeedback,
           ),
         ],

@@ -2417,6 +2417,10 @@ void main() {
     });
 
     testWidgets('an email app that fails is treated as missing', (tester) async {
+      // Tall enough for the whole page, which is built only as far as it is seen.
+      tester.view.physicalSize = const Size(800, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final copied = mockClipboard(tester);
       await tester.pumpWidget(MaterialApp(
         home: SettingsScreen(
@@ -2433,6 +2437,10 @@ void main() {
     });
 
     testWidgets('an unreadable version does not stop the page', (tester) async {
+      // Tall enough for the whole page, which is built only as far as it is seen.
+      tester.view.physicalSize = const Size(800, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final opened = <Uri>[];
       final info = Completer<PackageInfo>();
       await tester.pumpWidget(MaterialApp(
@@ -2452,6 +2460,60 @@ void main() {
       await tester.tap(find.text('Send feedback'));
       await tester.pumpAndSettle();
       expect(opened.single.queryParameters['body'], contains('App version: unknown'));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the privacy policy opens in the browser', (tester) async {
+      final opened = await openSettings(tester);
+
+      await tester.tap(find.text('Privacy Policy'));
+      await tester.pumpAndSettle();
+
+      expect(opened.map((link) => link.toString()), ['https://parkandridemate.com/privacy-policy']);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('the rows that leave the app say so to a screen reader', (tester) async {
+      final handle = tester.ensureSemantics();
+      await openSettings(tester);
+      for (final row in ['Privacy Policy', 'Send feedback']) {
+        expect(find.bySemanticsLabel(RegExp('$row.*Opens outside the app', dotAll: true)), findsOneWidget, reason: row);
+      }
+      handle.dispose();
+    });
+
+    testWidgets('without a browser the privacy policy link is copied', (tester) async {
+      final copied = mockClipboard(tester);
+      await openSettings(tester, canOpen: false);
+
+      await tester.tap(find.text('Privacy Policy'));
+      await tester.pumpAndSettle();
+
+      expect(copied, ['https://parkandridemate.com/privacy-policy']);
+      expect(
+        find.text('Could not open the privacy policy. The link https://parkandridemate.com/privacy-policy was copied.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a browser that fails is treated as missing', (tester) async {
+      final copied = mockClipboard(tester);
+      tester.view.physicalSize = const Size(800, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+        home: SettingsScreen(
+          themeSetting: ThemeSetting(),
+          openLink: (link) async => throw StateError('no handler'),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Privacy Policy'));
+      await tester.pumpAndSettle();
+
+      expect(copied, ['https://parkandridemate.com/privacy-policy']);
+      expect(find.textContaining('Could not open the privacy policy'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
