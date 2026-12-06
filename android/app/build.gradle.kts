@@ -7,13 +7,15 @@ plugins {
 }
 
 // The upload key for Google Play, described by android/key.properties (never
-// committed; see README). Without it, release builds use the debug key, which
-// is enough for `flutter run --release` but cannot be uploaded to Play.
+// committed; see README). Without the file, or without the keystore it names,
+// release builds use the debug key, which is enough for `flutter build apk` and
+// `flutter run --release` but cannot be uploaded to Play.
 val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
 if (keystorePropertiesFile.exists()) {
     keystorePropertiesFile.inputStream().use { keystoreProperties.load(it) }
 }
+val uploadKeystore = keystoreProperties.getProperty("storeFile")?.let { file(it) }?.takeIf { it.exists() }
 
 android {
     namespace = "com.parkandridemate.parkandridemateapp"
@@ -40,11 +42,11 @@ android {
     }
 
     signingConfigs {
-        if (keystorePropertiesFile.exists()) {
+        if (uploadKeystore != null) {
             create("release") {
                 keyAlias = keystoreProperties.getProperty("keyAlias")
                 keyPassword = keystoreProperties.getProperty("keyPassword")
-                storeFile = file(keystoreProperties.getProperty("storeFile"))
+                storeFile = uploadKeystore
                 storePassword = keystoreProperties.getProperty("storePassword")
             }
         }
@@ -52,10 +54,10 @@ android {
 
     buildTypes {
         release {
-            signingConfig = if (keystorePropertiesFile.exists()) {
+            signingConfig = if (uploadKeystore != null) {
                 signingConfigs.getByName("release")
             } else {
-                logger.warn("android/key.properties not found: signing the release with the debug key, which Google Play rejects.")
+                logger.warn("No upload keystore (android/key.properties and the keystore it names): signing the release with the debug key, which Google Play rejects.")
                 signingConfigs.getByName("debug")
             }
         }
