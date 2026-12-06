@@ -125,7 +125,7 @@ Create the key once with
 `keytool -genkey -v -keystore upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload`,
 keep it outside the project, and back up the keystore and its passwords. Then
 run `flutter build appbundle` and upload
-`build/app/outputs/bundle/release/app-release.aab`. Without `key.properties`,
+`build/app/outputs/bundle/release/app-release.aab`. Without `key.properties`, or without the keystore it names,
 release builds use the debug key, which Play rejects.
 
 ## Platforms
