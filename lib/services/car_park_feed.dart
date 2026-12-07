@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../models/busy_times.dart';
@@ -21,6 +23,11 @@ class CarParkFeed extends ChangeNotifier {
   /// Past days of history, kept on the device.
   final HistoryStore _history;
   bool _forgotOldDays = false;
+
+  /// How long after a day ends it is still taken as possibly incomplete, if the
+  /// service is slow to report it. A day is saved only after this, so that a
+  /// partial day is never kept for a week.
+  static const _settleTime = Duration(hours: 2);
 
   Future<List<CarPark>>? _latest;
   List<CarPark>? _lastData;
@@ -67,7 +74,14 @@ class CarParkFeed extends ChangeNotifier {
   Future<BusyTimes> _fetchBusyTimes(CarPark carPark, bool Function() isCancelled) async {
     try {
       var complete = true;
-      final days = CarParkApi.pastDays(7, _clock());
+      final now = _clock();
+      final days = CarParkApi.pastDays(7, now);
+      if (!_forgotOldDays) {
+        // Once a run, beside the rest, as nothing waits for it. The store
+        // does not throw, and a cleanup that fails is tried again next run.
+        _forgotOldDays = true;
+        unawaited(_history.forgetBefore(days.last));
+      }
       final summaries = await _history.load(carPark.facilityId, days);
       final missing = [for (final day in days) if (!summaries.containsKey(day)) day];
       if (missing.isNotEmpty) {
@@ -86,16 +100,18 @@ class CarParkFeed extends ChangeNotifier {
           complete = false;
           return _timesOf(carPark, summaries.values, complete);
         }
+        final saves = <Future<void>>[];
         for (final MapEntry(key: day, value: readings) in fetched.entries) {
           final summary = DaySummary.fromReadings(day, readings);
           if (summary.isEmpty) continue;
           summaries[day] = summary;
-          await _history.save(carPark.facilityId, summary);
+          // Shown now, but saved only once it has settled: a day just ended may
+          // be reported in part, and a saved day is never asked for again.
+          final settled = now.difference(DateTime(day.year, day.month, day.day + 1)) >= _settleTime;
+          if (settled) saves.add(_history.save(carPark.facilityId, summary));
         }
-        if (!_forgotOldDays) {
-          _forgotOldDays = true;
-          await _history.forgetBefore(days.last);
-        }
+        // Together, so that they take one write's time, not one after another.
+        await Future.wait(saves);
       }
       if (summaries.isEmpty) {
         throw CarParkApiException('No history was returned for this car park.');

@@ -3893,7 +3893,8 @@ void main() {
     }
 
     final hills = CarPark.fromJson(_facility('1', 'Hills Showground', 'Castle Hill', '200', '50'));
-    final monday = DateTime(2024, 11, 25); // so the past 7 days are 18 to 24 Nov
+    // Midday, so that the past 7 days (18 to 24 Nov) ended long enough ago to be saved.
+    final monday = DateTime(2024, 11, 25, 12);
 
     test('days are kept on the device, so a restart asks for none', () async {
       final service = keptHistory();
@@ -3913,11 +3914,46 @@ void main() {
       await service.feed(monday).busyTimes(hills);
       service.asked.clear();
 
-      final next = await service.feed(DateTime(2024, 11, 26)).busyTimes(hills);
+      final next = await service.feed(DateTime(2024, 11, 26, 12)).busyTimes(hills);
       expect(service.asked, ['2024-11-25']);
       expect(next.complete, isTrue);
       // All 7 weekdays have a day, none of them twice.
       expect(next.byWeekdayHour.where((day) => day[8] != null), hasLength(7));
+    });
+
+    test('a day that has only just ended is shown but not saved until it has settled', () async {
+      // 00:30: yesterday ended half an hour ago, and may be reported in part.
+      final early = DateTime(2024, 11, 25, 0, 30);
+      final service = keptHistory();
+      final times = await service.feed(early).busyTimes(hills);
+      expect(times.hasData, isTrue);
+      expect(service.asked, hasLength(7));
+      final store = HistoryStore();
+      final saved = await store.load('1', CarParkApi.pastDays(7, early));
+      expect(saved.keys, isNot(contains(DateTime(2024, 11, 24))), reason: 'yesterday');
+      expect(saved, hasLength(6), reason: 'the days before it');
+
+      // At 03:00 it has settled, and is asked for once more and saved.
+      service.asked.clear();
+      await service.feed(DateTime(2024, 11, 25, 3)).busyTimes(hills);
+      expect(service.asked, ['2024-11-24']);
+      expect(await store.load('1', CarParkApi.pastDays(7, early)), hasLength(7));
+    });
+
+    test('days are saved together, and none waits for the cleanup of old ones', () async {
+      final service = keptHistory();
+      final store = HistoryStore();
+      // Old days of this car park and another, which the cleanup deletes.
+      for (final facility in ['1', '2']) {
+        await store.save(facility, DaySummary.fromReadings(DateTime(2024, 1, 1), [
+          OccupancyReading(time: DateTime(2024, 1, 1, 8), occupied: 5),
+        ]));
+      }
+      await service.feed(monday).busyTimes(hills);
+      await pumpEventQueue(); // the cleanup runs beside the request
+      expect(await store.load('1', [DateTime(2024, 1, 1)]), isEmpty);
+      expect(await store.load('2', [DateTime(2024, 1, 1)]), isEmpty);
+      expect(await store.load('1', CarParkApi.pastDays(7, monday)), hasLength(7));
     });
 
     test('the days of one car park are not used for another', () async {
@@ -3954,7 +3990,7 @@ void main() {
 
       // The next day, with the service down: the 6 kept days show.
       service.fail(true);
-      final times = await service.feed(DateTime(2024, 11, 26)).busyTimes(hills);
+      final times = await service.feed(DateTime(2024, 11, 26, 12)).busyTimes(hills);
       expect(times.hasData, isTrue);
       expect(times.complete, isFalse);
       expect(service.asked, ['2024-11-25'], reason: 'it stops at the first failure');
@@ -3962,7 +3998,7 @@ void main() {
 
       // Asked again when the service is back, and then whole.
       service.fail(false);
-      final whole = await service.feed(DateTime(2024, 11, 26)).busyTimes(hills);
+      final whole = await service.feed(DateTime(2024, 11, 26, 12)).busyTimes(hills);
       expect(whole.complete, isTrue);
       expect(whole.byWeekdayHour.where((day) => day[8] != null), hasLength(7));
     });
@@ -3974,7 +4010,8 @@ void main() {
       expect(await store.load('1', CarParkApi.pastDays(7, monday)), hasLength(7));
 
       // Ten days on, the first days are out of range, and are deleted.
-      await service.feed(DateTime(2024, 12, 5)).busyTimes(hills);
+      await service.feed(DateTime(2024, 12, 5, 12)).busyTimes(hills);
+      await pumpEventQueue(); // the cleanup runs beside the request
       expect(await store.load('1', CarParkApi.pastDays(7, monday)), isEmpty);
       expect(await store.load('1', CarParkApi.pastDays(7, DateTime(2024, 12, 5))), hasLength(7));
     });
