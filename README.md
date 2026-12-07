@@ -18,7 +18,10 @@ South Wales, using live data from the Transport for NSW (TfNSW) Car Park API.
   and, for each day of the week, a bar graph of how full it was at each hour
   (from the latest reading of that weekday, within the past 7 days). The map is OpenStreetMap, which is sent the
   car park's position, not yours. Busy times come from the Car Park API's
-  history, one request per day, and are not shown if it cannot be loaded.
+  history, one request per day. A past day never changes, so each one is saved
+  on the phone once read: the graphs then load at once, even after the app is
+  closed, and later visits ask for the newest day only. They are not shown if
+  nothing has been saved and the history cannot be loaded.
   "Open in Maps" asks whether to open the car park in Google Maps or Waze
   (the app if installed, otherwise the website); only the car park's position
   is sent.

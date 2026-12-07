@@ -139,29 +139,58 @@ class CarParkApi {
     Duration budget = _historyBudget,
     void Function()? onIncomplete,
   }) async {
-    final start = today ?? nswTime();
-    final clock = Stopwatch()..start();
-    final readings = <OccupancyReading>[];
-    for (var back = 1; back <= days; back++) {
-      if (isCancelled?.call() ?? false) {
-        throw CarParkApiException('The history is no longer needed.');
-      }
-      if (back > 1 && clock.elapsed >= budget) {
-        onIncomplete?.call();
-        break;
-      }
-      final day = DateTime(start.year, start.month, start.day - back);
-      try {
-        readings.addAll(await fetchHistory(facilityId, day));
-      } on CarParkApiException {
-        if (back == 1) rethrow;
-        onIncomplete?.call();
-      }
-    }
+    final fetched = await fetchHistoryDays(
+      facilityId,
+      pastDays(days, today),
+      isCancelled: isCancelled,
+      budget: budget,
+      onIncomplete: onIncomplete,
+    );
+    final readings = [for (final day in fetched.values) ...day];
     if (readings.isEmpty) {
       throw CarParkApiException('No history was returned for this car park.');
     }
     return readings;
+  }
+
+  /// The [count] days before [today] (the date in New South Wales, by
+  /// default), most recent first, as dates with no time of day.
+  static List<DateTime> pastDays(int count, [DateTime? today]) {
+    final start = today ?? nswTime();
+    return [
+      for (var back = 1; back <= count; back++) DateTime(start.year, start.month, start.day - back),
+    ];
+  }
+
+  /// The readings for each of [days], in that order, one request at a time
+  /// with the same rules as [fetchRecentHistory]: if the first request fails
+  /// the failure is thrown, and a later day that fails is skipped. A day with
+  /// no readings is in the result, with none.
+  Future<Map<DateTime, List<OccupancyReading>>> fetchHistoryDays(
+    String facilityId,
+    List<DateTime> days, {
+    bool Function()? isCancelled,
+    Duration budget = _historyBudget,
+    void Function()? onIncomplete,
+  }) async {
+    final clock = Stopwatch()..start();
+    final fetched = <DateTime, List<OccupancyReading>>{};
+    for (var i = 0; i < days.length; i++) {
+      if (isCancelled?.call() ?? false) {
+        throw CarParkApiException('The history is no longer needed.');
+      }
+      if (i > 0 && clock.elapsed >= budget) {
+        onIncomplete?.call();
+        break;
+      }
+      try {
+        fetched[days[i]] = await fetchHistory(facilityId, days[i]);
+      } on CarParkApiException {
+        if (i == 0) rethrow;
+        onIncomplete?.call();
+      }
+    }
+    return fetched;
   }
 
   /// Reads a list of readings, or an object holding one, in which each entry

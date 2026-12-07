@@ -29,6 +29,7 @@ import 'package:park_and_ride_mate/screens/main_screen.dart';
 import 'package:park_and_ride_mate/screens/settings_screen.dart';
 import 'package:park_and_ride_mate/services/car_park_api.dart';
 import 'package:park_and_ride_mate/services/car_park_feed.dart';
+import 'package:park_and_ride_mate/services/history_store.dart';
 import 'package:park_and_ride_mate/services/location_lookup.dart';
 import 'package:park_and_ride_mate/services/location_service.dart';
 import 'package:park_and_ride_mate/services/route_service.dart';
@@ -3501,12 +3502,13 @@ void main() {
       failThird = false;
       await tester.tap(find.byTooltip('Refresh'));
       await tester.pumpAndSettle();
-      expect(historyCalls, 14);
+      // Only the day that was missing is asked for: the others are kept.
+      expect(historyCalls, 8);
 
       // Now it is whole, and a refresh leaves it.
       await tester.tap(find.byTooltip('Refresh'));
       await tester.pumpAndSettle();
-      expect(historyCalls, 14);
+      expect(historyCalls, 8);
     });
 
     testWidgets('a refresh during the position lookup measures again after it',
@@ -3863,6 +3865,267 @@ void main() {
       expect(calls, 0);
     });
 
+    /// A feed whose service gives a reading of [occupied] for any day, and
+    /// notes the dates it was asked for. [fail] makes it answer with an error.
+    ({CarParkFeed Function(DateTime today) feed, List<String> asked, void Function(bool) fail})
+        keptHistory({int occupied = 50, Set<String> noReadingsOn = const {}}) {
+      final asked = <String>[];
+      var failing = false;
+      final client = MockClient((request) async {
+        final date = request.url.queryParameters['eventdate']!;
+        asked.add(date);
+        if (failing) return http.Response('no', 500);
+        return http.Response(
+          jsonEncode(noReadingsOn.contains(date)
+              ? []
+              : [
+                  {'MessageDate': '${date}T08:00:00', 'occupancy': {'total': '$occupied'}},
+                  {'MessageDate': '${date}T08:30:00', 'occupancy': {'total': '${occupied + 10}'}},
+                ]),
+          200,
+        );
+      });
+      return (
+        feed: (today) => CarParkFeed(CarParkApi(client: client), clock: () => today),
+        asked: asked,
+        fail: (value) => failing = value,
+      );
+    }
+
+    final hills = CarPark.fromJson(_facility('1', 'Hills Showground', 'Castle Hill', '200', '50'));
+    // Midday, so that the past 7 days (18 to 24 Nov) ended long enough ago to be saved.
+    final monday = DateTime(2024, 11, 25, 12);
+
+    test('days are kept on the device, so a restart asks for none', () async {
+      final service = keptHistory();
+      final first = await service.feed(monday).busyTimes(hills);
+      expect(service.asked, hasLength(7));
+      expect(first.complete, isTrue);
+
+      // A new feed, as after the app is closed and opened, with the same storage.
+      final again = await service.feed(monday).busyTimes(hills);
+      expect(service.asked, hasLength(7));
+      expect(again.byWeekdayHour, first.byWeekdayHour);
+      expect(again.complete, isTrue);
+    });
+
+    test('the next day asks for that one day only', () async {
+      final service = keptHistory();
+      await service.feed(monday).busyTimes(hills);
+      service.asked.clear();
+
+      final next = await service.feed(DateTime(2024, 11, 26, 12)).busyTimes(hills);
+      expect(service.asked, ['2024-11-25']);
+      expect(next.complete, isTrue);
+      // All 7 weekdays have a day, none of them twice.
+      expect(next.byWeekdayHour.where((day) => day[8] != null), hasLength(7));
+    });
+
+    test('a day that has only just ended is shown but not saved until it has settled', () async {
+      // 00:30: yesterday ended half an hour ago, and may be reported in part.
+      final early = DateTime(2024, 11, 25, 0, 30);
+      final service = keptHistory();
+      final times = await service.feed(early).busyTimes(hills);
+      expect(times.hasData, isTrue);
+      expect(service.asked, hasLength(7));
+      final store = HistoryStore();
+      final saved = await store.load('1', CarParkApi.pastDays(7, early));
+      expect(saved.keys, isNot(contains(DateTime(2024, 11, 24))), reason: 'yesterday');
+      expect(saved, hasLength(6), reason: 'the days before it');
+
+      // At 03:00 it has settled, and is asked for once more and saved.
+      service.asked.clear();
+      await service.feed(DateTime(2024, 11, 25, 3)).busyTimes(hills);
+      expect(service.asked, ['2024-11-24']);
+      expect(await store.load('1', CarParkApi.pastDays(7, early)), hasLength(7));
+    });
+
+    test('days are saved together, and none waits for the cleanup of old ones', () async {
+      final service = keptHistory();
+      final store = HistoryStore();
+      // Old days of this car park and another, which the cleanup deletes.
+      for (final facility in ['1', '2']) {
+        await store.save(facility, DaySummary.fromReadings(DateTime(2024, 1, 1), [
+          OccupancyReading(time: DateTime(2024, 1, 1, 8), occupied: 5),
+        ]));
+      }
+      await service.feed(monday).busyTimes(hills);
+      await pumpEventQueue(); // the cleanup runs beside the request
+      expect(await store.load('1', [DateTime(2024, 1, 1)]), isEmpty);
+      expect(await store.load('2', [DateTime(2024, 1, 1)]), isEmpty);
+      expect(await store.load('1', CarParkApi.pastDays(7, monday)), hasLength(7));
+    });
+
+    test('the days of one car park are not used for another', () async {
+      final service = keptHistory();
+      await service.feed(monday).busyTimes(hills);
+      final other = CarPark.fromJson(_facility('2', 'Ashfield', 'Ashfield', '200', '50'));
+      service.asked.clear();
+      await service.feed(monday).busyTimes(other);
+      expect(service.asked, hasLength(7));
+    });
+
+    test('a day with no readings is not kept, so it is asked for again', () async {
+      final service = keptHistory(noReadingsOn: {'2024-11-20'});
+      final first = await service.feed(monday).busyTimes(hills);
+      expect(service.asked, hasLength(7));
+      expect(first.hasData, isTrue);
+      service.asked.clear();
+
+      await service.feed(monday).busyTimes(hills);
+      expect(service.asked, ['2024-11-20']);
+    });
+
+    test('with some days kept, a failure shows them, and without any it is an error', () async {
+      final service = keptHistory();
+      // Nothing kept, and the service is down.
+      service.fail(true);
+      await expectLater(
+        service.feed(monday).busyTimes(hills),
+        throwsA(isA<CarParkApiException>()),
+      );
+      service.fail(false);
+      await service.feed(monday).busyTimes(hills);
+      service.asked.clear();
+
+      // The next day, with the service down: the 6 kept days show.
+      service.fail(true);
+      final times = await service.feed(DateTime(2024, 11, 26, 12)).busyTimes(hills);
+      expect(times.hasData, isTrue);
+      expect(times.complete, isFalse);
+      expect(service.asked, ['2024-11-25'], reason: 'it stops at the first failure');
+      expect(times.byWeekdayHour.where((day) => day[8] != null), hasLength(6));
+
+      // Asked again when the service is back, and then whole.
+      service.fail(false);
+      final whole = await service.feed(DateTime(2024, 11, 26, 12)).busyTimes(hills);
+      expect(whole.complete, isTrue);
+      expect(whole.byWeekdayHour.where((day) => day[8] != null), hasLength(7));
+    });
+
+    test('days older than the past 7 are deleted', () async {
+      final service = keptHistory();
+      await service.feed(monday).busyTimes(hills);
+      final store = HistoryStore();
+      expect(await store.load('1', CarParkApi.pastDays(7, monday)), hasLength(7));
+
+      // Ten days on, the first days are out of range, and are deleted.
+      await service.feed(DateTime(2024, 12, 5, 12)).busyTimes(hills);
+      await pumpEventQueue(); // the cleanup runs beside the request
+      expect(await store.load('1', CarParkApi.pastDays(7, monday)), isEmpty);
+      expect(await store.load('1', CarParkApi.pastDays(7, DateTime(2024, 12, 5))), hasLength(7));
+    });
+
+    test('deleting old days leaves everything else saved', () async {
+      final prefs = SharedPreferencesAsync();
+      await prefs.setStringList('favourite_car_parks', ['1', '2']);
+      await prefs.setString('theme_mode', 'dark');
+      final store = HistoryStore();
+      await store.save('1', DaySummary.fromReadings(DateTime(2024, 1, 1), [
+        OccupancyReading(time: DateTime(2024, 1, 1, 8), occupied: 5),
+      ]));
+      await store.forgetBefore(DateTime(2024, 6, 1));
+      expect(await store.load('1', [DateTime(2024, 1, 1)]), isEmpty);
+      expect(await prefs.getStringList('favourite_car_parks'), ['1', '2']);
+      expect(await prefs.getString('theme_mode'), 'dark');
+    });
+
+    test('busy times still load when the device storage fails', () async {
+      final storage = _FlakyStorage()
+        ..failReads = true
+        ..failWrites = true;
+      SharedPreferencesAsyncPlatform.instance = storage;
+      final service = keptHistory();
+      final times = await service.feed(monday).busyTimes(hills);
+      expect(times.hasData, isTrue);
+      expect(times.complete, isTrue);
+      expect(service.asked, hasLength(7));
+      // Nothing was kept, so a new feed asks again, and still works.
+      final again = await service.feed(monday).busyTimes(hills);
+      expect(again.hasData, isTrue);
+      expect(service.asked, hasLength(14));
+    });
+
+    test('a saved day that cannot be read is asked for again', () async {
+      final prefs = SharedPreferencesAsync();
+      for (final bad in ['not json', '{}', '{"date":"2024-11-24","sums":[1],"counts":[1]}', '[]']) {
+        await prefs.setString('history.1.2024-11-24', bad);
+        final service = keptHistory();
+        await service.feed(monday).busyTimes(hills);
+        expect(service.asked, contains('2024-11-24'), reason: bad);
+      }
+    });
+
+    test('a day summed by hour gives the same busy times as its readings', () {
+      final readings = [
+        at(DateTime(2024, 11, 25, 8), 50),
+        at(DateTime(2024, 11, 25, 8, 30), 100),
+        at(DateTime(2024, 11, 25, 17), 20),
+        at(DateTime(2024, 11, 26, 8), 25),
+      ];
+      final byReadings = BusyTimes.from(readings, spots: 200);
+      final byDays = BusyTimes.fromDays([
+        DaySummary.fromReadings(DateTime(2024, 11, 25), readings.take(3)),
+        DaySummary.fromReadings(DateTime(2024, 11, 26), readings.skip(3)),
+      ], spots: 200);
+      for (var d = 0; d < 7; d++) {
+        for (var h = 0; h < 24; h++) {
+          expect(byDays.byWeekdayHour[d][h], byReadings.byWeekdayHour[d][h], reason: '$d $h');
+        }
+      }
+      // Without spaces, or readings, there is nothing.
+      expect(BusyTimes.fromDays(const [], spots: 100).hasData, isFalse);
+      expect(BusyTimes.fromDays([DaySummary.fromReadings(DateTime(2024, 11, 25), readings)], spots: 0).hasData, isFalse);
+    });
+
+    test('a reading below none is counted as none, so the day is read back', () async {
+      final day = DaySummary.fromReadings(DateTime(2024, 11, 25), [
+        at(DateTime(2024, 11, 25, 8), -5),
+        at(DateTime(2024, 11, 25, 8, 30), 40),
+      ]);
+      expect(day.sums[8], 40);
+      expect(day.counts[8], 2);
+      // As BusyTimes.from takes it: an hour of -5 and 40 is 0 and 40.
+      final byReadings = BusyTimes.from([
+        at(DateTime(2024, 11, 25, 8), -5),
+        at(DateTime(2024, 11, 25, 8, 30), 40),
+      ], spots: 100);
+      expect(BusyTimes.fromDays([day], spots: 100).byWeekdayHour[0][8], byReadings.byWeekdayHour[0][8]);
+      // And it is saved and loaded.
+      final store = HistoryStore();
+      await store.save('1', day);
+      expect(await store.load('1', [DateTime(2024, 11, 25)]), hasLength(1));
+    });
+
+    test('deleting old days leaves other keys under the same prefix alone', () async {
+      final prefs = SharedPreferencesAsync();
+      await prefs.setString('history.version', '1');
+      await prefs.setString('history.1.not-a-date', 'x');
+      // Ends in ten characters that sort before the limit, as a date would.
+      await prefs.setString('history.1.0000000000', 'y');
+      await prefs.setString('history.1.2024-01-01', '{}');
+      await HistoryStore().forgetBefore(DateTime(2024, 6, 1));
+      expect(await prefs.getString('history.version'), '1');
+      expect(await prefs.getString('history.1.not-a-date'), 'x');
+      expect(await prefs.getString('history.1.0000000000'), 'y');
+      expect(await prefs.getString('history.1.2024-01-01'), isNull, reason: 'a day, and old');
+    });
+
+    test('a day is saved as a few hundred bytes and read back as it was', () {
+      final day = DaySummary.fromReadings(DateTime(2024, 11, 25), [
+        for (var i = 0; i < 1500; i++) at(DateTime(2024, 11, 25, i % 24, i % 60), i % 120),
+      ]);
+      final saved = jsonEncode(day.toJson());
+      expect(saved.length, lessThan(600), reason: '1500 readings, one line');
+      final back = DaySummary.tryFromJson(jsonDecode(saved))!;
+      expect(back.date, DateTime(2024, 11, 25));
+      expect(back.sums, day.sums);
+      expect(back.counts, day.counts);
+      expect(DaySummary.tryFromJson({'date': 'x', 'sums': day.sums, 'counts': day.counts}), isNull);
+      expect(DaySummary.tryFromJson({'date': '2024-11-25', 'sums': day.sums, 'counts': [-1, ...day.counts.skip(1)]}), isNull);
+      expect(DaySummary.tryFromJson('text'), isNull);
+    });
+
     test('busy times with days missing are not kept', () async {
       var calls = 0;
       var failDay3 = true;
@@ -3885,10 +4148,10 @@ void main() {
       expect(calls, 7);
       failDay3 = false;
       await feed.busyTimes(carPark);
-      // Asked again, and this time kept.
-      expect(calls, 14);
+      // Asked again, for the one day that was missing, and this time kept.
+      expect(calls, 8);
       await feed.busyTimes(carPark);
-      expect(calls, 14);
+      expect(calls, 8);
     });
 
     test('history asks for the days before the date in NSW', () async {
