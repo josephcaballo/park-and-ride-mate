@@ -2,14 +2,25 @@ import 'package:flutter/foundation.dart';
 
 import '../models/busy_times.dart';
 import '../models/car_park.dart';
+import '../nsw_time.dart';
 import 'car_park_api.dart';
+import 'history_store.dart';
 
 /// The car park data shared by the pages, so that they show the same readings.
 /// Listeners are told when a refresh starts.
 class CarParkFeed extends ChangeNotifier {
-  CarParkFeed(this._api);
+  /// [clock] is the time in New South Wales, which tests may set.
+  CarParkFeed(this._api, {HistoryStore? history, DateTime Function()? clock})
+      : _history = history ?? HistoryStore(),
+        _clock = clock ?? nswTime;
+
+  final DateTime Function() _clock;
 
   final CarParkApi _api;
+
+  /// Past days of history, kept on the device.
+  final HistoryStore _history;
+  bool _forgotOldDays = false;
 
   Future<List<CarPark>>? _latest;
   List<CarPark>? _lastData;
@@ -27,11 +38,13 @@ class CarParkFeed extends ChangeNotifier {
   final _busyTimesRunning =
       <String, ({Future<BusyTimes> future, List<bool Function()?> wanted})>{};
 
-  /// How busy [carPark] usually is. A recent answer is kept, as it takes
-  /// several requests, and a failure is not kept. An answer with days missing
-  /// is not kept either, so that asking again can fill them in. A request
-  /// already running for the car park is shared, not repeated. [isCancelled]
-  /// stops the requests once nobody wants the answer.
+  /// How busy [carPark] usually is, from the past 7 days. A recent answer is
+  /// kept, and a failure is not. Each past day is kept on the device once it
+  /// has been read, so only the days not kept yet are asked for: a first visit
+  /// takes up to 7 requests, and one after that, a day later, takes one. An
+  /// answer with days missing is not kept in memory, so that asking again can
+  /// fill them in. A request already running for the car park is shared, not
+  /// repeated. [isCancelled] stops the requests once nobody wants the answer.
   Future<BusyTimes> busyTimes(CarPark carPark, {bool Function()? isCancelled}) {
     final kept = _busyTimes[carPark.facilityId];
     if (kept != null && DateTime.now().difference(kept.fetched) < _busyTimesLife) {
@@ -54,12 +67,40 @@ class CarParkFeed extends ChangeNotifier {
   Future<BusyTimes> _fetchBusyTimes(CarPark carPark, bool Function() isCancelled) async {
     try {
       var complete = true;
-      final readings = await _api.fetchRecentHistory(
-        carPark.facilityId,
-        isCancelled: isCancelled,
-        onIncomplete: () => complete = false,
-      );
-      final times = BusyTimes.from(readings, spots: carPark.spots, complete: complete);
+      final days = CarParkApi.pastDays(7, _clock());
+      final summaries = await _history.load(carPark.facilityId, days);
+      final missing = [for (final day in days) if (!summaries.containsKey(day)) day];
+      if (missing.isNotEmpty) {
+        final Map<DateTime, List<OccupancyReading>> fetched;
+        try {
+          fetched = await _api.fetchHistoryDays(
+            carPark.facilityId,
+            missing,
+            isCancelled: isCancelled,
+            onIncomplete: () => complete = false,
+          );
+        } on CarParkApiException {
+          // With some days kept, those are shown while the rest cannot be
+          // read, and asking again tries the rest. With none, there is nothing.
+          if (summaries.isEmpty || isCancelled()) rethrow;
+          complete = false;
+          return _timesOf(carPark, summaries.values, complete);
+        }
+        for (final MapEntry(key: day, value: readings) in fetched.entries) {
+          final summary = DaySummary.fromReadings(day, readings);
+          if (summary.isEmpty) continue;
+          summaries[day] = summary;
+          await _history.save(carPark.facilityId, summary);
+        }
+        if (!_forgotOldDays) {
+          _forgotOldDays = true;
+          await _history.forgetBefore(days.last);
+        }
+      }
+      if (summaries.isEmpty) {
+        throw CarParkApiException('No history was returned for this car park.');
+      }
+      final times = _timesOf(carPark, summaries.values, complete);
       if (complete) {
         _busyTimes[carPark.facilityId] = (fetched: DateTime.now(), times: times);
       }
@@ -68,6 +109,9 @@ class CarParkFeed extends ChangeNotifier {
       _busyTimesRunning.remove(carPark.facilityId);
     }
   }
+
+  static BusyTimes _timesOf(CarPark carPark, Iterable<DaySummary> days, bool complete) =>
+      BusyTimes.fromDays(days, spots: carPark.spots, complete: complete);
 
   /// The most recent request, making the first one if there has been none.
   Future<List<CarPark>> get latest => _latest ??= _request();
