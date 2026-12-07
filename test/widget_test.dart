@@ -3063,14 +3063,14 @@ void main() {
       expect(location.prompts.last, isTrue);
     });
 
-    testWidgets('Open in Maps offers Google Maps or Waze', (tester) async {
+    testWidgets('Directions offers Google Maps or Waze', (tester) async {
       final opened = <Uri>[];
       await pump(tester, openLink: (uri) async {
         opened.add(uri);
         return true;
       });
       await openHills(tester);
-      await tester.tap(find.text('Open in Maps'));
+      await tester.tap(find.text('Directions'));
       await tester.pumpAndSettle();
       expect(find.text('Google Maps'), findsOneWidget);
       expect(find.text('Waze'), findsOneWidget);
@@ -3083,7 +3083,7 @@ void main() {
       expect(opened.single.queryParameters['query'], '-33.700000,150.900000');
       expect(find.text('Waze'), findsNothing);
 
-      await tester.tap(find.text('Open in Maps'));
+      await tester.tap(find.text('Directions'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Waze'));
       await tester.pumpAndSettle();
@@ -3105,8 +3105,8 @@ void main() {
       await pump(tester);
       await openHills(tester);
       // Two quick taps, before the first sheet is up.
-      await tester.tap(find.text('Open in Maps'));
-      await tester.tap(find.text('Open in Maps'), warnIfMissed: false);
+      await tester.tap(find.text('Directions'));
+      await tester.tap(find.text('Directions'), warnIfMissed: false);
       await tester.pumpAndSettle();
       expect(find.text('Open the car park in'), findsOneWidget);
       expect(find.text('Waze'), findsOneWidget);
@@ -3119,7 +3119,7 @@ void main() {
         return true;
       });
       await openHills(tester);
-      await tester.tap(find.text('Open in Maps'));
+      await tester.tap(find.text('Directions'));
       await tester.pumpAndSettle();
 
       final original = facilities[0];
@@ -3139,7 +3139,7 @@ void main() {
     testWidgets('a map link that throws is reported, whichever app', (tester) async {
       await pump(tester, openLink: (uri) async => throw StateError('no handler'));
       await openHills(tester);
-      await tester.tap(find.text('Open in Maps'));
+      await tester.tap(find.text('Directions'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Google Maps'));
       await tester.pumpAndSettle();
@@ -3153,7 +3153,7 @@ void main() {
         return true;
       });
       await openHills(tester);
-      await tester.tap(find.text('Open in Maps'));
+      await tester.tap(find.text('Directions'));
       await tester.pumpAndSettle();
       tester
           .state<NavigatorState>(find.byType(Navigator).first)
@@ -3172,7 +3172,7 @@ void main() {
         return true;
       });
       await openHills(tester);
-      await tester.tap(find.text('Open in Maps'));
+      await tester.tap(find.text('Directions'));
       await tester.pumpAndSettle();
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
@@ -3319,7 +3319,7 @@ void main() {
     testWidgets('a map that cannot be opened is reported as a warning', (tester) async {
       await pump(tester, openLink: (uri) async => false);
       await openHills(tester);
-      await tester.tap(find.text('Open in Maps'));
+      await tester.tap(find.text('Directions'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Waze'));
       await tester.pumpAndSettle();

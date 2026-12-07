@@ -363,7 +363,7 @@ class _CarParkDetailScreenState extends State<CarParkDetailScreen> {
   }
 }
 
-/// The apps that "Open in Maps" offers. Both are web links, which open the app
+/// The apps that "Directions" offers. Both are web links, which open the app
 /// if it is installed and the website if not.
 enum MapApp {
   google('Google Maps', Icons.map_outlined),
@@ -438,7 +438,7 @@ class _MapViewState extends State<_MapView> {
                       options: MapOptions(
                         initialCenter: point,
                         initialZoom: 15,
-                        // The page scrolls; "Open in Maps" is for exploring.
+                        // The page scrolls; "Directions" is for exploring.
                         interactionOptions: const InteractionOptions(
                           flags: InteractiveFlag.none,
                         ),
@@ -494,12 +494,20 @@ class _MapViewState extends State<_MapView> {
             ),
           ),
         ),
-        Align(
-          alignment: Alignment.centerRight,
-          child: TextButton.icon(
-            onPressed: onOpen,
-            icon: const Icon(Icons.map_outlined),
-            label: const Text('Open in Maps'),
+        // Equal space above and below, and the button lines up with the map's right edge.
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: FilledButton.icon(
+              onPressed: onOpen,
+              style: FilledButton.styleFrom(
+                backgroundColor: brandBlue,
+                foregroundColor: Colors.white,
+              ),
+              icon: const Icon(Icons.directions),
+              label: const Text('Directions'),
+            ),
           ),
         ),
       ],
