@@ -22,7 +22,7 @@ South Wales, using live data from the Transport for NSW (TfNSW) Car Park API.
   on the phone once read: the graphs then load at once, even after the app is
   closed, and later visits ask for the newest day only. They are not shown if
   nothing has been saved and the history cannot be loaded.
-  "Open in Maps" asks whether to open the car park in Google Maps or Waze
+  "Directions" asks whether to open the car park in Google Maps or Waze
   (the app if installed, otherwise the website); only the car park's position
   is sent.
 - **Refresh:** pull down on the list or tap the refresh button (the details
