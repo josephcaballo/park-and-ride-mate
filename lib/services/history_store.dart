@@ -15,6 +15,9 @@ import '../models/busy_times.dart';
 class HistoryStore {
   static const _prefix = 'history.';
 
+  /// A saved day's key: `history.<facility>.<yyyy-MM-dd>`.
+  static final _dayKey = RegExp(r'^history\..+\.(\d{4}-\d{2}-\d{2})$');
+
   late final _preferences = SharedPreferencesAsync();
 
   static String _key(String facilityId, DateTime day) =>
@@ -55,11 +58,9 @@ class HistoryStore {
       final limit = DaySummary.keyOf(oldest);
       final keys = await _preferences.getKeys();
       for (final key in keys) {
-        if (!key.startsWith(_prefix) || key.length < _prefix.length + 11) continue;
-        // `history.<facility>.<yyyy-MM-dd>`: the day names itself, last.
-        if (key.substring(key.length - 10).compareTo(limit) < 0) {
-          await _preferences.remove(key);
-        }
+        // Only a saved day: anything else under the prefix is left alone.
+        final day = _dayKey.firstMatch(key)?.group(1);
+        if (day != null && day.compareTo(limit) < 0) await _preferences.remove(key);
       }
     } catch (_) {
       // Left for next time.

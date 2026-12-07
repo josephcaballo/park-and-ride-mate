@@ -27,7 +27,8 @@ class DaySummary {
     final sums = List.filled(24, 0);
     final counts = List.filled(24, 0);
     for (final reading in readings) {
-      sums[reading.time.hour] += reading.occupied;
+      // Never below none, as BusyTimes.from takes it, and as a saved day is read back.
+      sums[reading.time.hour] += reading.occupied < 0 ? 0 : reading.occupied;
       counts[reading.time.hour]++;
     }
     return DaySummary(date: DateTime(date.year, date.month, date.day), sums: sums, counts: counts);

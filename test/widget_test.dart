@@ -4078,6 +4078,39 @@ void main() {
       expect(BusyTimes.fromDays([DaySummary.fromReadings(DateTime(2024, 11, 25), readings)], spots: 0).hasData, isFalse);
     });
 
+    test('a reading below none is counted as none, so the day is read back', () async {
+      final day = DaySummary.fromReadings(DateTime(2024, 11, 25), [
+        at(DateTime(2024, 11, 25, 8), -5),
+        at(DateTime(2024, 11, 25, 8, 30), 40),
+      ]);
+      expect(day.sums[8], 40);
+      expect(day.counts[8], 2);
+      // As BusyTimes.from takes it: an hour of -5 and 40 is 0 and 40.
+      final byReadings = BusyTimes.from([
+        at(DateTime(2024, 11, 25, 8), -5),
+        at(DateTime(2024, 11, 25, 8, 30), 40),
+      ], spots: 100);
+      expect(BusyTimes.fromDays([day], spots: 100).byWeekdayHour[0][8], byReadings.byWeekdayHour[0][8]);
+      // And it is saved and loaded.
+      final store = HistoryStore();
+      await store.save('1', day);
+      expect(await store.load('1', [DateTime(2024, 11, 25)]), hasLength(1));
+    });
+
+    test('deleting old days leaves other keys under the same prefix alone', () async {
+      final prefs = SharedPreferencesAsync();
+      await prefs.setString('history.version', '1');
+      await prefs.setString('history.1.not-a-date', 'x');
+      // Ends in ten characters that sort before the limit, as a date would.
+      await prefs.setString('history.1.0000000000', 'y');
+      await prefs.setString('history.1.2024-01-01', '{}');
+      await HistoryStore().forgetBefore(DateTime(2024, 6, 1));
+      expect(await prefs.getString('history.version'), '1');
+      expect(await prefs.getString('history.1.not-a-date'), 'x');
+      expect(await prefs.getString('history.1.0000000000'), 'y');
+      expect(await prefs.getString('history.1.2024-01-01'), isNull, reason: 'a day, and old');
+    });
+
     test('a day is saved as a few hundred bytes and read back as it was', () {
       final day = DaySummary.fromReadings(DateTime(2024, 11, 25), [
         for (var i = 0; i < 1500; i++) at(DateTime(2024, 11, 25, i % 24, i % 60), i % 120),
