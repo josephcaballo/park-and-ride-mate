@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-`park_and_ride_mate` (the Dart package; the folder is `park-and-ride-mate`) is a Flutter app called **Park&Ride Mate** (`appName` in `lib/brand.dart`, version 1.0.0+2, early development) that shows free spaces at Park&Ride car parks in New South Wales, using the Transport for NSW (TfNSW) Car Park API. A bottom navigation bar switches between Home (the car park screen), Favourites (marked car parks, in the user's order) and Settings (dark mode menu, about the app, its version, the privacy policy and a feedback link). See `README.md` for user-facing behaviour, setup and known limitations.
+`park_and_ride_mate` (the Dart package; the folder is `park-and-ride-mate`) is a Flutter app called **Park&Ride Mate** (`appName` in `lib/brand.dart`, version 1.0.0+1, early development) that shows free spaces at Park&Ride car parks in New South Wales, using the Transport for NSW (TfNSW) Car Park API. A bottom navigation bar switches between Home (the car park screen), Favourites (marked car parks, in the user's order) and Settings (dark mode menu, about the app, its version, the privacy policy and a feedback link). See `README.md` for user-facing behaviour, setup and known limitations.
 
 ## Commands
 
@@ -97,5 +97,5 @@ State is held in `StatefulWidget`s, with two `ChangeNotifier`s owned by `MainScr
 ## Notes
 
 - Dart SDK constraint is `^3.13.0`, and the code uses recent syntax (records, patterns, null-aware elements such as `?suburb`). Keep that in mind before assuming older Dart/Flutter versions.
-- The project targets Android and iOS only (web/windows/macos/linux folders were removed). The Android app id and iOS bundle id are both `com.parkandridemate.parkandridemateapp`, from the domain parkandridemate.com (no `_` or `-`, which only one platform each allows). It cannot change once published. The name people see is Park&Ride Mate everywhere (`appName`, the Android label and iOS display name written with `&amp;`, the README heading, the feedback subject, and the map User-Agent as the token `userAgentName` made from `appName`). The feedback address is `feedback@parkandridemate.com`. A test keeps the visible names in step and checks the old name "Peak to Park" is gone.
+- The project targets Android and iOS only (web/windows/macos/linux folders were removed). The Android app id and iOS bundle id are both `com.parkandridemate.parkandridemateapplication`, from the domain parkandridemate.com (no `_` or `-`, which only one platform each allows). It cannot change once published. The name people see is Park&Ride Mate everywhere (`appName`, the Android label and iOS display name written with `&amp;`, the README heading, the feedback subject, and the map User-Agent as the token `userAgentName` made from `appName`). The feedback address is `feedback@parkandridemate.com`. A test keeps the visible names in step and checks the old name "Peak to Park" is gone.
 - Location permissions are declared in `android/app/src/main/AndroidManifest.xml` and `ios/Runner/Info.plist`.
