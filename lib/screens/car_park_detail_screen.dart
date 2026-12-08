@@ -494,9 +494,9 @@ class _MapViewState extends State<_MapView> {
             ),
           ),
         ),
-        // Equal space above and below, and the button lines up with the map's right edge.
+        // Space above and below, and the same 16 side gutter as the text under it.
         Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           child: Align(
             alignment: Alignment.centerRight,
             child: FilledButton.icon(
