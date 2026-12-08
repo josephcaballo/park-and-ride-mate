@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-`park_and_ride_mate` (the Dart package; the folder is `park-and-ride-mate`) is a Flutter app called **Park&Ride Mate** (`appName` in `lib/brand.dart`, version 1.0.0+3, early development) that shows free spaces at Park&Ride car parks in New South Wales, using the Transport for NSW (TfNSW) Car Park API. A bottom navigation bar switches between Home (the car park screen), Favourites (marked car parks, in the user's order) and Settings (dark mode menu, about the app, its version, the privacy policy and a feedback link). See `README.md` for user-facing behaviour, setup and known limitations.
+`park_and_ride_mate` (the Dart package; the folder is `park-and-ride-mate`) is a Flutter app called **Park&Ride Mate** (`appName` in `lib/brand.dart`, version 1.0.0+1, early development) that shows free spaces at Park&Ride car parks in New South Wales, using the Transport for NSW (TfNSW) Car Park API. A bottom navigation bar switches between Home (the car park screen), Favourites (marked car parks, in the user's order) and Settings (dark mode menu, about the app, its version, the privacy policy and a feedback link). See `README.md` for user-facing behaviour, setup and known limitations.
 
 ## Commands
 
