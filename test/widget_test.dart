@@ -261,7 +261,7 @@ void main() {
     SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty();
     PackageInfo.setMockInitialValues(
       appName: appName,
-      packageName: 'com.parkandridemate.parkandridemate.app',
+      packageName: 'com.parkandridemate.parkandridemateapplication',
       version: '1.0.0',
       buildNumber: '1',
       buildSignature: '',
@@ -2263,7 +2263,7 @@ void main() {
     test('Android and iOS share one app id, which MainActivity follows', () {
       // It comes from the parkandridemate.com domain and cannot change once
       // published. Neither "_" nor "-" is allowed on both platforms.
-      const appId = 'com.parkandridemate.parkandridemate.app';
+      const appId = 'com.parkandridemate.parkandridemateapplication';
       final gradle = File('android/app/build.gradle.kts').readAsStringSync();
       expect(RegExp(r'^\s*namespace = "([^"]*)"', multiLine: true).firstMatch(gradle)?[1], appId);
       expect(RegExp(r'^\s*applicationId = "([^"]*)"', multiLine: true).firstMatch(gradle)?[1], appId);

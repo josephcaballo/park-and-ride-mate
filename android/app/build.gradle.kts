@@ -18,7 +18,7 @@ if (keystorePropertiesFile.exists()) {
 val uploadKeystore = keystoreProperties.getProperty("storeFile")?.let { file(it) }?.takeIf { it.exists() }
 
 android {
-    namespace = "com.parkandridemate.parkandridemate.app"
+    namespace = "com.parkandridemate.parkandridemateapplication"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -28,7 +28,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.parkandridemate.parkandridemate.app"
+        applicationId = "com.parkandridemate.parkandridemateapplication"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
