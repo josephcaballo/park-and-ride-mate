@@ -33,7 +33,7 @@ class CarParkCard extends StatelessWidget {
 
   /// "6:06 PM", with the date too if the reading is not from today.
   static String? updatedAt(BuildContext context, String? messageDate) {
-    final date = DateTime.tryParse(messageDate ?? '');
+    final date = parseCarParkTime(messageDate ?? '');
     if (date == null) return null;
     final localizations = MaterialLocalizations.of(context);
     final time = localizations.formatTimeOfDay(
@@ -46,20 +46,25 @@ class CarParkCard extends StatelessWidget {
         : '${localizations.formatShortMonthDay(date)}, $time';
   }
 
-  /// The time in New South Wales that the age of a reading is counted from.
+  /// The moment that the age of a reading is counted from.
   @visibleForTesting
-  static DateTime Function() clock = nswTime;
+  static DateTime Function() clock = DateTime.now;
+
+  /// How far ahead of the phone's clock a reading may be and still count as new.
+  static const _clockTolerance = Duration(minutes: 5);
 
   /// "5 minutes ago", counting in hours from an hour and in days from a day.
+  /// Null if the time cannot be read, or is so far ahead of [now] that the
+  /// phone's clock must be wrong.
   static String? updatedAgo(String? messageDate, DateTime now) {
-    final date = DateTime.tryParse(messageDate ?? '');
+    final date = parseCarParkTime(messageDate ?? '');
     if (date == null) return null;
-    // Both are the car park's clock, so compared as written, free of the
-    // phone's time zone.
-    DateTime written(DateTime t) =>
-        DateTime.utc(t.year, t.month, t.day, t.hour, t.minute, t.second);
-    final age = written(now).difference(written(date));
-    // A reading stamped a little ahead of the phone's clock is also new.
+    // The reading is on the car park's clock, which shows one hour twice when
+    // daylight saving ends: the later one is meant unless it is yet to come.
+    final latest = now.add(_clockTolerance);
+    final past = nswInstants(date).where((t) => !t.isAfter(latest));
+    if (past.isEmpty) return null;
+    final age = now.difference(past.last);
     if (age.inMinutes < 1) return 'just now';
     final (count, unit) = age.inHours < 1
         ? (age.inMinutes, 'minute')
@@ -141,7 +146,9 @@ class CarParkCard extends StatelessWidget {
     // Names such as "Hills Showground" do not say which suburb they are in.
     final suburb = c.name.contains(c.suburb) ? null : c.suburb;
     final age = updatedAgo(c.messageDate, clock());
-    final updated = age == null ? null : 'Updated $age';
+    // Without an age to trust, the time of the reading is given instead.
+    final since = age ?? updatedAt(context, c.messageDate);
+    final updated = since == null ? null : 'Updated $since';
     final available = c.available;
     // With large text there is no room for the count beside the name.
     final stacked = MediaQuery.textScalerOf(context).scale(10) > 13;

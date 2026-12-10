@@ -213,17 +213,7 @@ class CarParkApi {
       if (entry is! Map<String, dynamic>) continue;
       final rawTime =
           entry['MessageDate'] ?? entry['messageDate'] ?? entry['time'];
-      // The time at the car park, as given: a zone, if there is one, is dropped.
-      final time = DateTime.tryParse(
-        '$rawTime'.trim().replaceFirst(
-          // After a time, so that the day in a date is not taken for a zone.
-          RegExp(
-            r'(?<=:\d\d(?:\.\d+)?)\s*(?:Z|[+-]\d\d(?::?\d\d)?)$',
-            caseSensitive: false,
-          ),
-          '',
-        ),
-      );
+      final time = parseCarParkTime('$rawTime');
       if (time == null) continue;
       final occupancy = entry['occupancy'];
       final total = occupancy is Map<String, dynamic>

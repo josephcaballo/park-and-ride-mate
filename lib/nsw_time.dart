@@ -16,3 +16,34 @@ DateTime nswTime([DateTime? now]) {
   final t = saving ? standard.add(const Duration(hours: 1)) : standard;
   return DateTime(t.year, t.month, t.day, t.hour, t.minute, t.second, t.millisecond);
 }
+
+/// A time from the car park service, as the wall-clock time at the car park: a
+/// zone, if there is one, is dropped. Null if it cannot be read.
+DateTime? parseCarParkTime(String text) => DateTime.tryParse(
+      text.trim().replaceFirst(
+        // After a time, so that the day in a date is not taken for a zone.
+        RegExp(
+          r'(?<=:\d\d(?:\.\d+)?)\s*(?:Z|[+-]\d\d(?::?\d\d)?)$',
+          caseSensitive: false,
+        ),
+        '',
+      ),
+    );
+
+/// The instants at which a clock in New South Wales shows [wall], earliest
+/// first: two in the hour that is repeated when daylight saving ends, otherwise
+/// one. A time skipped when it starts is read as standard time.
+List<DateTime> nswInstants(DateTime wall) {
+  final written = DateTime.utc(wall.year, wall.month, wall.day, wall.hour, wall.minute, wall.second);
+  bool shows(DateTime instant) {
+    final t = nswTime(instant);
+    return t.day == wall.day && t.hour == wall.hour;
+  }
+
+  final standard = written.subtract(const Duration(hours: 10));
+  final instants = [
+    for (final instant in [written.subtract(const Duration(hours: 11)), standard])
+      if (shows(instant)) instant,
+  ];
+  return instants.isEmpty ? [standard] : instants;
+}
