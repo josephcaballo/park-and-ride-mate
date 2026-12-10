@@ -13,6 +13,10 @@ South Wales, using live data from the Transport for NSW (TfNSW) Car Park API.
   your straight-line distance to it.
 - **Availability cards:** free and total spaces, a status label, an occupancy
   bar and how long ago the reading was taken.
+- **Map view:** the map button beside the count of car parks swaps the cards for
+  an OpenStreetMap map of those listed, marked with their free spaces, with your
+  position. Tap a mark for its card, and the card for its details. The list
+  button swaps back.
 - **Car park details:** tap a card for its name, suburb and address, a map,
   total and free spaces, when it was last updated, your straight-line distance,
   and, for each day of the week, a bar graph of how full it was at each hour
