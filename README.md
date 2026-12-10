@@ -12,7 +12,7 @@ South Wales, using live data from the Transport for NSW (TfNSW) Car Park API.
 - **Search:** find any suburb or car park by name, however far away, and see
   your straight-line distance to it.
 - **Availability cards:** free and total spaces, a status label, an occupancy
-  bar and the time of the reading.
+  bar and how long ago the reading was taken.
 - **Car park details:** tap a card for its name, suburb and address, a map,
   total and free spaces, when it was last updated, your straight-line distance,
   and, for each day of the week, a bar graph of how full it was at each hour

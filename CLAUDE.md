@@ -51,6 +51,7 @@ State is held in `StatefulWidget`s, with two `ChangeNotifier`s owned by `MainScr
 - Only one location request runs at a time. Automatic updates (picking a search, returning to the app, a refresh from Favourites) pass `askPermission: false`.
 - The lifecycle hook is `onShow`, not `onResume`: closing a permission prompt also resumes the app, which could prompt again.
 - Occupancy may be unknown (`occupied` and `available` are null). Never treat it as zero.
+- A card gives the age of its reading ("Updated 5 minutes ago", "just now" under a minute, hours from an hour, days from a day), with the reading taken as NSW time (daylight saving allowed for, any zone dropped) and refreshed every 15 seconds. A reading more than 5 minutes ahead of the phone's clock shows its clock time instead. The details page gives the clock time (`CarParkCard.updatedAt`). Tests fix the time with `CarParkCard.clock`.
 - `SpaceLevel` (green above 50% free, red below 10%, orange between) drives the card colours and labels. `Availability` follows the TfNSW formula and tells "Full" from "Almost Full".
 - When height is short, only the search box stays fixed and everything else scrolls. The footnote sits at the bottom of Home and Favourites, and scrolls with the cards on a short page (`isShortPage`).
 - The search box hint is just "Search" (requested wording), although suburbs and car park names are both searchable. The Home summary reads "3 car parks within 20 km" (no "of you", also requested); with an old position it says "of your last known location".
