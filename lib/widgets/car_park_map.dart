@@ -18,6 +18,7 @@ class CarParkMap extends StatefulWidget {
     required this.onOpen,
     this.origin,
     this.radiusKm,
+    this.startOn,
     this.favourites,
   });
 
@@ -33,6 +34,10 @@ class CarParkMap extends StatefulWidget {
   /// If given, and [origin] is known, the map starts on the circle of this
   /// radius around the user. Otherwise it starts on the car parks.
   final double? radiusKm;
+
+  /// The car parks to start on in place of all of them, such as those searched
+  /// for.
+  final List<CarPark>? startOn;
 
   final Favourites? favourites;
 
@@ -151,9 +156,10 @@ class _CarParkMapState extends State<CarParkMap> {
         padding: const EdgeInsets.all(28),
       );
     }
-    if (marked.isEmpty) return null;
+    final points = [for (final c in widget.startOn ?? marked) ?_point(c)];
+    if (points.isEmpty) return null;
     return CameraFit.coordinates(
-      coordinates: [for (final c in marked) _point(c)!],
+      coordinates: points,
       padding: const EdgeInsets.all(40),
       maxZoom: 15,
     );

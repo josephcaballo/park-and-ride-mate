@@ -683,7 +683,7 @@ void main() {
     expect(find.text('Updated 2 minutes ago'), findsOneWidget);
   });
 
-  testWidgets('the map button swaps the list for a map of the nearby car parks', (tester) async {
+  testWidgets('the map button swaps the list for a map of every car park', (tester) async {
     await _pumpScreen(tester, [
       _facility('1', 'Hornsby', 'Hornsby', '100', '1'),
       _facility('2', 'Far Away', 'Newcastle', '100', '1', latitude: '-32.93', longitude: '151.78'),
@@ -699,7 +699,11 @@ void main() {
     expect(find.textContaining('Estimated availability'), findsOneWidget);
     expect(find.byTooltip('Map view'), findsNothing);
     expect(find.bySemanticsLabel('Hornsby, 99 of 100 spaces available'), findsOneWidget);
-    expect(find.bySemanticsLabel(RegExp('Far Away')), findsNothing);
+    // The far one is marked too, out of view until the map is moved.
+    expect(
+      tester.widget<CarParkMap>(find.byType(CarParkMap)).carParks.map((c) => c.name),
+      ['Hornsby', 'Far Away'],
+    );
     expect(find.byType(CarParkCard), findsNothing);
 
     await tester.tap(find.text('99'));
@@ -721,7 +725,7 @@ void main() {
     expect(find.byTooltip('Map view'), findsOneWidget);
   });
 
-  testWidgets('the map starts on the 20 km around the user', (tester) async {
+  testWidgets('the map starts on the 10 km around the user', (tester) async {
     tester.view.physicalSize = const Size(400, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -738,7 +742,7 @@ void main() {
       geo.LatLng(camera.center.latitude, bounds.west),
       geo.LatLng(camera.center.latitude, bounds.east),
     );
-    expect(across, inInclusiveRange(40, 50));
+    expect(across, inInclusiveRange(20, 25));
   });
 
   testWidgets('the map is placed again when it changes size, as the keyboard closes', (tester) async {
@@ -758,7 +762,7 @@ void main() {
       geo.LatLng(camera.center.latitude, camera.visibleBounds.west),
       geo.LatLng(camera.center.latitude, camera.visibleBounds.east),
     );
-    expect(across, inInclusiveRange(40, 50));
+    expect(across, inInclusiveRange(20, 25));
   });
 
   testWidgets('the map follows the user to a new place', (tester) async {
@@ -855,12 +859,15 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('there is no map button with nothing listed', (tester) async {
+  testWidgets('the map is offered with no car parks nearby', (tester) async {
     await _pumpScreen(tester, [
       _facility('1', 'Far Away', 'Newcastle', '100', '1', latitude: '-32.93', longitude: '151.78'),
     ]);
 
-    expect(find.byTooltip('Map view'), findsNothing);
+    await tester.tap(find.byTooltip('Map view'));
+    await tester.pumpAndSettle();
+
+    expect(tester.widget<CarParkMap>(find.byType(CarParkMap)).carParks, hasLength(1));
   });
 
   testWidgets('cards fit a narrow screen with large text', (tester) async {

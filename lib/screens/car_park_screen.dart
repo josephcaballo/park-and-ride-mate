@@ -56,6 +56,10 @@ class _CarParkScreenState extends State<CarParkScreen> {
   /// user are shown.
   static const _radiusKm = 20;
 
+  /// The map starts closer in than the list reaches, to tell the car parks
+  /// apart. Those farther out are there on zooming out.
+  static const _mapRadiusKm = 10.0;
+
   late final CarParkFeed _feed = widget.feed ?? CarParkFeed(widget.api ?? CarParkApi());
   late final LocationLookup _lookup =
       widget.lookup ?? LocationLookup(widget.locationService ?? LocationService());
@@ -333,15 +337,16 @@ class _CarParkScreenState extends State<CarParkScreen> {
       ..sort();
     final search = _search;
     // Nearest first, or by name while the location is unknown.
-    final visible = carParks
-        .where((c) => search == null
-            ? _metersTo(c) <= _radiusKm * 1000
-            : _matches(c, search))
-        .toList()
+    final byNearness = carParks.toList()
       ..sort((a, b) {
         final byDistance = _metersTo(a).compareTo(_metersTo(b));
         return byDistance != 0 ? byDistance : a.name.compareTo(b.name);
       });
+    final visible = byNearness
+        .where((c) => search == null
+            ? _metersTo(c) <= _radiusKm * 1000
+            : _matches(c, search))
+        .toList();
     // A refresh carries on with the last position, so only a first or repeated
     // attempt is announced.
     final finding = _origin == null && _locating;
@@ -377,7 +382,8 @@ class _CarParkScreenState extends State<CarParkScreen> {
     );
     // The button that swaps the list and the map sits opposite, when there is
     // something to put on a map. With nothing, the list is shown.
-    final mappable = visible.any((c) => c.latitude != null && c.longitude != null);
+    // The map marks every car park, not only those listed.
+    final mappable = carParks.any((c) => c.latitude != null && c.longitude != null);
     // Forgotten, so that the map does not come back unasked.
     if (!mappable) _mapView = false;
     final showMap = _mapView;
@@ -477,10 +483,11 @@ class _CarParkScreenState extends State<CarParkScreen> {
                           child: CarParkMap(
                             // A new search starts the map afresh.
                             key: ValueKey(search),
-                            carParks: visible,
+                            carParks: byNearness,
+                            startOn: search == null ? null : visible,
                             origin: _origin,
                             // A search may be far away, and is shown close up.
-                            radiusKm: search == null ? _radiusKm.toDouble() : null,
+                            radiusKm: search == null ? _mapRadiusKm : null,
                             favourites: widget.favourites,
                             onOpen: _showDetails,
                           ),
