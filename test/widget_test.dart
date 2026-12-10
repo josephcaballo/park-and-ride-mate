@@ -555,7 +555,9 @@ void main() {
       await tester.runAsync(() async {
         final image = await _Picture.load('assets/images/park_and_ride_mate_pill.png');
         // The shape the title gives it.
-        expect((image.width, image.height), (146, 48));
+        expect((image.width, image.height), (249, 82));
+        // Enough for a 3x screen at the largest title text.
+        expect(image.height, greaterThanOrEqualTo(80));
       });
     });
 
@@ -577,8 +579,12 @@ void main() {
         await _pumpScreen(tester, [facility]);
         expect(tester.takeException(), isNull);
         final bar = tester.getRect(find.byType(AppBar));
+        // The toolbar ends above the 3 px amber line, and clips what overflows.
+        final toolbarBottom = bar.bottom - 3;
         expect(tester.getRect(find.byKey(const ValueKey('mate-pill'))).bottom,
-            lessThanOrEqualTo(bar.bottom));
+            lessThanOrEqualTo(toolbarBottom));
+        expect(tester.getRect(wordmark()).top,
+            greaterThanOrEqualTo(toolbarBottom - kToolbarHeight));
         expect(tester.getRect(find.byType(ParkAndRideMateLogo)).top,
             greaterThanOrEqualTo(bar.top));
       });
