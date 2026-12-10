@@ -480,6 +480,8 @@ void main() {
   });
 
   testWidgets('a card shows the spaces, status and age of the reading', (tester) async {
+    CarParkCard.clock = () => DateTime(2024, 11, 25, 11, 13, 35);
+    addTearDown(() => CarParkCard.clock = nswTime);
     await _pumpScreen(tester, [
       _facility('1', 'Hills Showground', 'Castle Hill', '100', '95'),
     ]);
@@ -490,7 +492,7 @@ void main() {
     expect(find.text('of 100 free'), findsOneWidget);
     expect(find.text('Almost Full'), findsOneWidget);
     expect(find.byIcon(Icons.warning_rounded), findsOneWidget);
-    expect(find.text('Updated Nov 25, 11:08 AM'), findsOneWidget);
+    expect(find.text('Updated 5 minutes ago'), findsOneWidget);
     expect(
       tester.widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator)).value,
       closeTo(0.95, 0.001),
@@ -498,7 +500,7 @@ void main() {
     expect(
       find.bySemanticsLabel(RegExp(
         'Hills Showground, Castle Hill, 5 of 100 spaces available, '
-        'Almost Full, Updated Nov 25, 11:08 AM',
+        'Almost Full, Updated 5 minutes ago',
       )),
       findsOneWidget,
     );
@@ -604,15 +606,34 @@ void main() {
     });
   });
 
-  testWidgets('a reading from today shows the time only', (tester) async {
-    final now = nswTime();
-    final today = DateTime(now.year, now.month, now.day, 18, 6);
-    await _pumpScreen(tester, [
-      _facility('1', 'Hornsby', 'Hornsby', '100', '1')
-        ..['MessageDate'] = today.toIso8601String(),
-    ]);
+  test('the age of a reading is in minutes, then hours, then days', () {
+    String? ago(Duration age) => CarParkCard.updatedAgo(
+          '2024-11-25T11:00:00',
+          DateTime(2024, 11, 25, 11).add(age),
+        );
+    expect(ago(const Duration(minutes: -2)), 'just now');
+    expect(ago(const Duration(seconds: 59)), 'just now');
+    expect(ago(const Duration(minutes: 1)), '1 minute ago');
+    expect(ago(const Duration(minutes: 59)), '59 minutes ago');
+    expect(ago(const Duration(hours: 1)), '1 hour ago');
+    expect(ago(const Duration(hours: 23)), '23 hours ago');
+    expect(ago(const Duration(days: 1)), '1 day ago');
+    expect(ago(const Duration(days: 3)), '3 days ago');
+    expect(CarParkCard.updatedAgo(null, DateTime(2024)), isNull);
+    expect(CarParkCard.updatedAgo('x', DateTime(2024)), isNull);
+  });
 
-    expect(find.text('Updated 6:06 PM'), findsOneWidget);
+  testWidgets("a card's age moves on while it is on screen", (tester) async {
+    var now = DateTime(2024, 11, 25, 11, 10);
+    CarParkCard.clock = () => now;
+    addTearDown(() => CarParkCard.clock = nswTime);
+    await _pumpScreen(tester, [_facility('1', 'Hornsby', 'Hornsby', '100', '1')]);
+    expect(find.text('Updated 1 minute ago'), findsOneWidget);
+
+    now = now.add(const Duration(minutes: 1));
+    await tester.pump(const Duration(seconds: 15));
+
+    expect(find.text('Updated 2 minutes ago'), findsOneWidget);
   });
 
   testWidgets('cards fit a narrow screen with large text', (tester) async {

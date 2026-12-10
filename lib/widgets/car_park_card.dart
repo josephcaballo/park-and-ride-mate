@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../brand.dart';
@@ -42,6 +44,29 @@ class CarParkCard extends StatelessWidget {
     return DateUtils.isSameDay(date, nswTime())
         ? time
         : '${localizations.formatShortMonthDay(date)}, $time';
+  }
+
+  /// The time in New South Wales that the age of a reading is counted from.
+  @visibleForTesting
+  static DateTime Function() clock = nswTime;
+
+  /// "5 minutes ago", counting in hours from an hour and in days from a day.
+  static String? updatedAgo(String? messageDate, DateTime now) {
+    final date = DateTime.tryParse(messageDate ?? '');
+    if (date == null) return null;
+    // Both are the car park's clock, so compared as written, free of the
+    // phone's time zone.
+    DateTime written(DateTime t) =>
+        DateTime.utc(t.year, t.month, t.day, t.hour, t.minute, t.second);
+    final age = written(now).difference(written(date));
+    // A reading stamped a little ahead of the phone's clock is also new.
+    if (age.inMinutes < 1) return 'just now';
+    final (count, unit) = age.inHours < 1
+        ? (age.inMinutes, 'minute')
+        : age.inDays < 1
+            ? (age.inHours, 'hour')
+            : (age.inDays, 'day');
+    return '$count $unit${count == 1 ? '' : 's'} ago';
   }
 
   /// The count and bar, then the chip's text and background. Each pair is read
@@ -96,7 +121,9 @@ class CarParkCard extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => _Ticking(builder: _card);
+
+  Widget _card(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final c = carPark;
     // One colour band for the count, bar and chip. The accent is used for the
@@ -113,8 +140,8 @@ class CarParkCard extends StatelessWidget {
     };
     // Names such as "Hills Showground" do not say which suburb they are in.
     final suburb = c.name.contains(c.suburb) ? null : c.suburb;
-    final updatedTime = updatedAt(context, c.messageDate);
-    final updated = updatedTime == null ? null : 'Updated $updatedTime';
+    final age = updatedAgo(c.messageDate, clock());
+    final updated = age == null ? null : 'Updated $age';
     final available = c.available;
     // With large text there is no room for the count beside the name.
     final stacked = MediaQuery.textScalerOf(context).scale(10) > 13;
@@ -231,6 +258,35 @@ class CarParkCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Rebuilds now and then, so that the age of a reading keeps up with the time.
+class _Ticking extends StatefulWidget {
+  const _Ticking({required this.builder});
+
+  final WidgetBuilder builder;
+
+  @override
+  State<_Ticking> createState() => _TickingState();
+}
+
+class _TickingState extends State<_Ticking> {
+  late final Timer _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 15), (_) => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context);
 }
 
 class _FavouriteButton extends StatelessWidget {
