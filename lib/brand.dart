@@ -13,9 +13,7 @@ final userAgentName = '${appName.replaceAll('&', 'And').replaceAll(' ', '')}/1.0
 const brandBlue = Color(0xFF1565C0);
 const brandAccent = Color(0xFFFFB300);
 
-/// A dark navy for small text on the amber accent, which the brand blue is too
-/// light for (about 3:1 against 4.5:1 wanted). It is the blue of the Park&Ride
-/// Mate picture.
+/// A dark navy, which stands out around a selected mark on the map.
 const brandNavy = Color(0xFF074574);
 
 /// The brand blue, lightened to stand out on a dark surface.
