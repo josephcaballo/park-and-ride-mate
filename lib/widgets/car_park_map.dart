@@ -36,7 +36,8 @@ class CarParkMap extends StatefulWidget {
   final double? radiusKm;
 
   /// The car parks to start on in place of all of them, such as those searched
-  /// for.
+  /// for. They are drawn over the others. If none has a position, the map starts
+  /// on all of them.
   final List<CarPark>? startOn;
 
   final Favourites? favourites;
@@ -88,6 +89,11 @@ class _CarParkMapState extends State<CarParkMap> {
       return;
     }
     _placedAt = origin;
+    // A first position must not take the map from someone already using it.
+    if (from == null && (_moved || _selected != null)) {
+      _moved = true;
+      return;
+    }
     _moved = false;
     _afterFrame(_place);
   }
@@ -156,7 +162,8 @@ class _CarParkMapState extends State<CarParkMap> {
         padding: const EdgeInsets.all(28),
       );
     }
-    final points = [for (final c in widget.startOn ?? marked) ?_point(c)];
+    var points = [for (final c in widget.startOn ?? marked) ?_point(c)];
+    if (points.isEmpty) points = [for (final c in marked) ?_point(c)];
     if (points.isEmpty) return null;
     return CameraFit.coordinates(
       coordinates: points,
@@ -171,6 +178,9 @@ class _CarParkMapState extends State<CarParkMap> {
     final selected = marked.where((c) => c.facilityId == _selected).firstOrNull;
     final origin = widget.origin;
     final you = origin == null ? null : map.LatLng(origin.lat, origin.lng);
+    final found = {...?widget.startOn?.map((c) => c.facilityId)};
+    // Farthest first, as the nearest is listed first.
+    final others = marked.reversed.where((c) => c != selected);
 
     return LayoutBuilder(
       builder: (context, constraints) => Column(
@@ -201,10 +211,11 @@ class _CarParkMapState extends State<CarParkMap> {
                       const OsmTileLayer(),
                       MarkerLayer(
                         markers: [
-                          // The nearest, listed first, is drawn over farther
-                          // ones, and the selected one over all.
+                          // Those searched for are drawn over the rest, nearer
+                          // over farther, and the selected one over all.
                           for (final c in [
-                            ...marked.reversed.where((c) => c != selected),
+                            ...others.where((c) => !found.contains(c.facilityId)),
+                            ...others.where((c) => found.contains(c.facilityId)),
                             ?selected,
                           ])
                             Marker(

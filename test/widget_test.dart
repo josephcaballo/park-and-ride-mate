@@ -787,6 +787,79 @@ void main() {
     expect(centre(), closeTo(-33.4, 0.01));
   });
 
+  CarPark mapped(String id, {double? lat, int occupied = 1}) => CarPark(
+        facilityId: id,
+        name: 'Car park $id',
+        suburb: 'Suburb',
+        address: '',
+        spots: 100,
+        occupied: occupied,
+        latitude: lat,
+        longitude: lat == null ? null : 150.9,
+      );
+
+  Widget mapOf(List<CarPark> carParks, {List<CarPark>? startOn, LatLng? origin, double? radiusKm}) =>
+      MaterialApp(
+        home: Scaffold(
+          body: CarParkMap(
+            carParks: carParks,
+            startOn: startOn,
+            origin: origin,
+            radiusKm: radiusKm,
+            onOpen: (_) {},
+          ),
+        ),
+      );
+
+  MapCamera mapCamera(WidgetTester tester) =>
+      MapCamera.of(tester.element(find.byType(MarkerLayer)));
+
+  testWidgets('a car park searched for is drawn over a nearer neighbour', (tester) async {
+    final near = mapped('1', lat: -33.7);
+    final searched = mapped('2', lat: -33.7, occupied: 2);
+    await tester.pumpWidget(mapOf([near, searched], startOn: [searched]));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('98'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+
+    expect(tester.widget<CarParkCard>(find.byType(CarParkCard)).carPark.facilityId, '2');
+  });
+
+  testWidgets('a first position leaves a map already in use where it is', (tester) async {
+    final carParks = [mapped('1', lat: -33.7)];
+    await tester.pumpWidget(mapOf(carParks, radiusKm: 10));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(FlutterMap), const Offset(150, 100));
+    await tester.pumpAndSettle();
+    final before = mapCamera(tester).center;
+
+    await tester.pumpWidget(mapOf(carParks, radiusKm: 10, origin: (lat: -33.0, lng: 151.5)));
+    await tester.pumpAndSettle();
+
+    expect(mapCamera(tester).center, before);
+  });
+
+  testWidgets('a first position places a map not yet used', (tester) async {
+    final carParks = [mapped('1', lat: -33.7)];
+    await tester.pumpWidget(mapOf(carParks, radiusKm: 10));
+    await tester.pumpAndSettle();
+
+    await tester.pumpWidget(mapOf(carParks, radiusKm: 10, origin: (lat: -33.0, lng: 151.5)));
+    await tester.pumpAndSettle();
+
+    expect(mapCamera(tester).center.latitude, closeTo(-33.0, 0.01));
+  });
+
+  testWidgets('the map starts on all car parks if none searched for has a position', (tester) async {
+    final nowhere = mapped('2');
+    await tester.pumpWidget(mapOf([mapped('1', lat: -33.7), nowhere], startOn: [nowhere]));
+    await tester.pumpAndSettle();
+
+    expect(mapCamera(tester).center.latitude, closeTo(-33.7, 0.01));
+  });
+
   testWidgets('a tapped mark stays in view as its card opens', (tester) async {
     tester.view.physicalSize = const Size(400, 600);
     tester.view.devicePixelRatio = 1;
