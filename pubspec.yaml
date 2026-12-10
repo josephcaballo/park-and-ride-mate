@@ -68,6 +68,7 @@ flutter:
   assets:
     - assets/images/park_and_ride_mate.png
     - assets/images/park_and_ride_mate_icon.png
+    - assets/images/park_and_ride_mate_pill.png
 
   # To add assets to your application, add an assets section, like this:
   # assets:

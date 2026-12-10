@@ -264,49 +264,49 @@ class _CarParkScreenState extends State<CarParkScreen> {
               const ParkAndRideMateLogo(),
               const SizedBox(width: 12),
               Flexible(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text.rich(
-                      TextSpan(
-                        style: const TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
-                          height: 1.1,
-                        ),
-                        children: const [
-                          TextSpan(text: 'Park'),
-                          TextSpan(text: '&', style: TextStyle(color: brandAccent)),
-                          TextSpan(text: 'Ride'),
-                        ],
-                      ),
+                // The app bar gives its title any height and clips what does
+                // not fit, so large text must be scaled down here.
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: kToolbarHeight - 4),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Builder(
+                      builder: (context) {
+                        // The pill grows with the text above it.
+                        final pillHeight = MediaQuery.textScalerOf(context).scale(20);
+                        return Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Text.rich(
+                              TextSpan(
+                                style: TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w700,
+                                  height: 1.1,
+                                ),
+                                children: [
+                                  TextSpan(text: 'Park'),
+                                  TextSpan(text: '&', style: TextStyle(color: brandAccent)),
+                                  TextSpan(text: 'Ride'),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            // The MATE pill cut from the Park&Ride Mate picture, as
+                            // on Settings, and centred under the name as it is there.
+                            Image.asset(
+                              'assets/images/park_and_ride_mate_pill.png',
+                              key: const ValueKey('mate-pill'),
+                              height: pillHeight,
+                              width: pillHeight * 249 / 82,
+                              filterQuality: FilterQuality.medium,
+                            ),
+                          ],
+                        );
+                      },
                     ),
-                    // An amber pill with the word cut out of it in navy, as in the
-                    // Park&Ride Mate picture. Navy, as the brand blue is too light
-                    // for small text on the amber.
-                    const SizedBox(height: 2),
-                    DecoratedBox(
-                      key: const ValueKey('mate-pill'),
-                      decoration: BoxDecoration(
-                        color: brandAccent,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 10, vertical: 1),
-                        child: Text(
-                          'MATE',
-                          style: TextStyle(
-                            fontSize: 12,
-                            letterSpacing: 1.5,
-                            fontWeight: FontWeight.w800,
-                            height: 1.25,
-                            color: brandNavy,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ],

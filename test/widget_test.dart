@@ -537,33 +537,28 @@ void main() {
       expect((image.image as AssetImage).assetName, 'assets/images/park_and_ride_mate_icon.png');
       expect(find.text('AVAILABILITY'), findsNothing);
 
-      // To the left of both texts, and the texts stacked, left-aligned.
+      // To the left of both, with the pill centred under the name.
       expect(tester.getTopRight(picture).dx, lessThan(tester.getTopLeft(wordmark()).dx));
       expect(tester.getTopRight(picture).dx, lessThan(tester.getTopLeft(pill).dx));
-      expect(tester.getTopLeft(pill).dx, moreOrLessEquals(tester.getTopLeft(wordmark()).dx, epsilon: 1));
+      expect(tester.getCenter(pill).dx, moreOrLessEquals(tester.getCenter(wordmark()).dx, epsilon: 1));
       expect(tester.getTopLeft(pill).dy, greaterThanOrEqualTo(tester.getBottomLeft(wordmark()).dy - 1));
       // Level with the two texts together.
       final textsCentre = (tester.getTopLeft(wordmark()).dy + tester.getBottomLeft(pill).dy) / 2;
       expect(tester.getCenter(picture).dy, closeTo(textsCentre, 3));
     });
 
-    testWidgets('has MATE cut out of an amber pill that can be read', (tester) async {
+    testWidgets("has the picture's own MATE pill", (tester) async {
       await _pumpScreen(tester, [facility]);
-      final pill = find.byKey(const ValueKey('mate-pill'));
-      expect(find.descendant(of: pill, matching: find.text('MATE')), findsOneWidget);
-      final decoration = tester.widget<DecoratedBox>(pill).decoration as BoxDecoration;
-      final word = tester.widget<Text>(find.text('MATE')).style!.color!;
-      expect(decoration.color, brandAccent);
-      expect(word, brandNavy);
+      final pill = tester.widget<Image>(find.byKey(const ValueKey('mate-pill')));
+      expect((pill.image as AssetImage).assetName, 'assets/images/park_and_ride_mate_pill.png');
 
-      double contrast(Color a, Color b) {
-        final light = a.computeLuminance() > b.computeLuminance() ? a : b;
-        final dark = identical(light, a) ? b : a;
-        return (light.computeLuminance() + 0.05) / (dark.computeLuminance() + 0.05);
-      }
-
-      // Small text, so the full AA ratio.
-      expect(contrast(word, decoration.color!), greaterThanOrEqualTo(4.5));
+      await tester.runAsync(() async {
+        final image = await _Picture.load('assets/images/park_and_ride_mate_pill.png');
+        // The shape the title gives it.
+        expect((image.width, image.height), (249, 82));
+        // Enough for a 3x screen at the largest title text.
+        expect(image.height, greaterThanOrEqualTo(80));
+      });
     });
 
     testWidgets('is read as one name, with the search box saying what it searches',
@@ -584,8 +579,12 @@ void main() {
         await _pumpScreen(tester, [facility]);
         expect(tester.takeException(), isNull);
         final bar = tester.getRect(find.byType(AppBar));
+        // The toolbar ends above the 3 px amber line, and clips what overflows.
+        final toolbarBottom = bar.bottom - 3;
         expect(tester.getRect(find.byKey(const ValueKey('mate-pill'))).bottom,
-            lessThanOrEqualTo(bar.bottom));
+            lessThanOrEqualTo(toolbarBottom));
+        expect(tester.getRect(wordmark()).top,
+            greaterThanOrEqualTo(toolbarBottom - kToolbarHeight));
         expect(tester.getRect(find.byType(ParkAndRideMateLogo)).top,
             greaterThanOrEqualTo(bar.top));
       });
@@ -2387,36 +2386,36 @@ void main() {
 
       // To a page further along: it comes from the right.
       await startOpening(tester, 'Favourites');
-      expect(left(tester, 'MATE'), inExclusiveRange(-width, 0));
+      expect(left(tester, 'Park&Ride'), inExclusiveRange(-width, 0));
       expect(left(tester, 'Favourites'), inExclusiveRange(0, width));
       // The two stay side by side.
       expect(
-        left(tester, 'Favourites') - left(tester, 'MATE'),
+        left(tester, 'Favourites') - left(tester, 'Park&Ride'),
         moreOrLessEquals(width),
       );
       await tester.pumpAndSettle();
       expect(left(tester, 'Favourites'), 0);
-      expect(find.text('MATE'), findsNothing);
+      expect(find.text('Park&Ride'), findsNothing);
 
       // And back from the left.
       await startOpening(tester, 'Home');
-      expect(left(tester, 'MATE'), inExclusiveRange(-width, 0));
+      expect(left(tester, 'Park&Ride'), inExclusiveRange(-width, 0));
       expect(left(tester, 'Favourites'), inExclusiveRange(0, width));
       await tester.pumpAndSettle();
-      expect(left(tester, 'MATE'), 0);
+      expect(left(tester, 'Park&Ride'), 0);
       expect(find.widgetWithText(AppBar, 'Favourites'), findsNothing);
     });
 
     testWidgets('changing course part way carries on from there', (tester) async {
       await _pumpMain(tester, facilities);
       await startOpening(tester, 'Favourites');
-      final before = left(tester, 'MATE');
+      final before = left(tester, 'Park&Ride');
 
       await tester.tap(find.widgetWithText(NavigationDestination, 'Home'));
       await tester.pump();
-      expect(left(tester, 'MATE'), moreOrLessEquals(before, epsilon: 1));
+      expect(left(tester, 'Park&Ride'), moreOrLessEquals(before, epsilon: 1));
       await tester.pumpAndSettle();
-      expect(left(tester, 'MATE'), 0);
+      expect(left(tester, 'Park&Ride'), 0);
       expect(tester.takeException(), isNull);
     });
 
@@ -2503,14 +2502,14 @@ void main() {
       await tester.tap(find.widgetWithText(NavigationDestination, 'Favourites'));
       await tester.pump();
       // No time has passed, and nothing is part way across.
-      expect(find.text('MATE'), findsNothing);
+      expect(find.text('Park&Ride'), findsNothing);
       expect(tester.getTopLeft(find.widgetWithText(AppBar, 'Favourites')).dx, 0);
 
       await tester.tap(find.widgetWithText(NavigationDestination, 'Home'));
       await tester.pump();
       expect(find.widgetWithText(AppBar, 'Favourites'), findsNothing);
       expect(tester.getTopLeft(find.byType(AppBar)).dx, 0);
-      expect(find.text('MATE'), findsOneWidget);
+      expect(find.text('Park&Ride'), findsOneWidget);
     });
   });
 
