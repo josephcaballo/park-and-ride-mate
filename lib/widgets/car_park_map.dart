@@ -36,13 +36,99 @@ class CarParkMap extends StatefulWidget {
 
   final Favourites? favourites;
 
+  /// The colour of a mark, which its white number is read against. The light
+  /// theme's in both themes, as the map is always light, but for the orange,
+  /// darkened so that small text is clear on it.
+  static Color markColour(SpaceLevel level) => level == SpaceLevel.limited
+      ? const Color(0xFFB84700)
+      : CarParkCard.coloursFor(level, dark: false).$1;
+
   @override
   State<CarParkMap> createState() => _CarParkMapState();
 }
 
 class _CarParkMapState extends State<CarParkMap> {
+  /// How far the user must move for the map to follow.
+  static const _followMeters = 1000;
+
   /// The facility id of the car park whose card is shown.
   String? _selected;
+
+  final _controller = MapController();
+
+  /// Whether the user has moved the map, which is then left where they put it.
+  bool _moved = false;
+
+  /// Where the user was when the map was last placed around them.
+  LatLng? _placedAt;
+
+  @override
+  void initState() {
+    super.initState();
+    _placedAt = widget.origin;
+  }
+
+  @override
+  void didUpdateWidget(CarParkMap old) {
+    super.didUpdateWidget(old);
+    final origin = widget.origin;
+    if (widget.radiusKm == null || origin == null) return;
+    final from = _placedAt;
+    if (from != null &&
+        const map.Distance().distance(
+              map.LatLng(from.lat, from.lng),
+              map.LatLng(origin.lat, origin.lng),
+            ) <
+            _followMeters) {
+      return;
+    }
+    _placedAt = origin;
+    _moved = false;
+    _afterFrame(_place);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  /// The map cannot be moved while it is being built or laid out.
+  void _afterFrame(VoidCallback action) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) action();
+    });
+  }
+
+  List<CarPark> get _marked => [
+        for (final c in widget.carParks)
+          if (_point(c) != null) c,
+      ];
+
+  void _place() {
+    final origin = widget.origin;
+    final fit = _start(
+      _marked,
+      origin == null ? null : map.LatLng(origin.lat, origin.lng),
+    );
+    if (fit != null) _controller.fitCamera(fit);
+  }
+
+  /// The map has changed size: as the keyboard closes, say, or a card opens.
+  void _resized() {
+    final selected = _marked.where((c) => c.facilityId == _selected).firstOrNull;
+    if (selected == null) {
+      // The start was worked out for the old size.
+      if (!_moved) _place();
+      return;
+    }
+    // The card must not push its own mark out of sight.
+    final camera = _controller.camera;
+    final point = _point(selected)!;
+    final at = camera.latLngToScreenOffset(point);
+    final room = (Offset.zero & camera.nonRotatedSize).deflate(24);
+    if (!room.contains(at)) _controller.move(point, camera.zoom);
+  }
 
   static map.LatLng? _point(CarPark carPark) {
     final lat = carPark.latitude;
@@ -75,10 +161,7 @@ class _CarParkMapState extends State<CarParkMap> {
 
   @override
   Widget build(BuildContext context) {
-    final marked = [
-      for (final c in widget.carParks)
-        if (_point(c) != null) c,
-    ];
+    final marked = _marked;
     final selected = marked.where((c) => c.facilityId == _selected).firstOrNull;
     final origin = widget.origin;
     final you = origin == null ? null : map.LatLng(origin.lat, origin.lng);
@@ -93,7 +176,14 @@ class _CarParkMapState extends State<CarParkMap> {
               child: Stack(
                 children: [
                   FlutterMap(
+                    mapController: _controller,
                     options: MapOptions(
+                      onPositionChanged: (_, byGesture) {
+                        if (byGesture) _moved = true;
+                      },
+                      onMapEvent: (event) {
+                        if (event is MapEventNonRotatedSizeChange) _afterFrame(_resized);
+                      },
                       initialCameraFit: _start(marked, you),
                       // North stays up.
                       interactionOptions: const InteractionOptions(
@@ -105,9 +195,10 @@ class _CarParkMapState extends State<CarParkMap> {
                       const OsmTileLayer(),
                       MarkerLayer(
                         markers: [
-                          // The selected one last, so that it is on top.
+                          // The nearest, listed first, is drawn over farther
+                          // ones, and the selected one over all.
                           for (final c in [
-                            ...marked.where((c) => c != selected),
+                            ...marked.reversed.where((c) => c != selected),
                             ?selected,
                           ])
                             Marker(
@@ -143,6 +234,8 @@ class _CarParkMapState extends State<CarParkMap> {
             ConstrainedBox(
               constraints: BoxConstraints(maxHeight: constraints.maxHeight * 0.6),
               child: SingleChildScrollView(
+                // Not the page's scrolling, which belongs to the list.
+                primary: false,
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
                   child: CarParkCard(
@@ -171,8 +264,7 @@ class _Mark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final available = carPark.available;
-    // The light theme's colour in both themes, as the map is always light.
-    final colour = CarParkCard.coloursFor(carPark.spaceLevel, dark: false).$1;
+    final colour = CarParkMap.markColour(carPark.spaceLevel);
     return Semantics(
       button: true,
       selected: selected,

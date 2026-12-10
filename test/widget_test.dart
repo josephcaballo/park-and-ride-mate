@@ -37,6 +37,7 @@ import 'package:park_and_ride_mate/services/route_service.dart';
 import 'package:park_and_ride_mate/services/theme_setting.dart';
 import 'package:park_and_ride_mate/widgets/busy_bars.dart';
 import 'package:park_and_ride_mate/widgets/car_park_card.dart';
+import 'package:park_and_ride_mate/widgets/car_park_map.dart';
 import 'package:park_and_ride_mate/widgets/park_and_ride_mate_logo.dart';
 import 'package:park_and_ride_mate/widgets/park_and_ride_mate_tile.dart';
 import 'package:park_and_ride_mate/widgets/sliding_pages.dart';
@@ -738,6 +739,102 @@ void main() {
       geo.LatLng(camera.center.latitude, bounds.east),
     );
     expect(across, inInclusiveRange(40, 50));
+  });
+
+  testWidgets('the map is placed again when it changes size, as the keyboard closes', (tester) async {
+    tester.view.physicalSize = const Size(800, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await _pumpScreen(tester, [_facility('1', 'Hornsby', 'Hornsby', '100', '1')]);
+    await tester.tap(find.byTooltip('Map view'));
+    await tester.pumpAndSettle();
+
+    tester.view.physicalSize = const Size(400, 800);
+    await tester.pumpAndSettle();
+
+    final camera = MapCamera.of(tester.element(find.byType(MarkerLayer)));
+    final across = const geo.Distance().as(
+      geo.LengthUnit.Kilometer,
+      geo.LatLng(camera.center.latitude, camera.visibleBounds.west),
+      geo.LatLng(camera.center.latitude, camera.visibleBounds.east),
+    );
+    expect(across, inInclusiveRange(40, 50));
+  });
+
+  testWidgets('the map follows the user to a new place', (tester) async {
+    Widget map(double lat) => MaterialApp(
+          home: Scaffold(
+            body: CarParkMap(
+              carParks: const [],
+              origin: (lat: lat, lng: 150.9),
+              radiusKm: 20,
+              onOpen: (_) {},
+            ),
+          ),
+        );
+    double centre() => MapCamera.of(tester.element(find.byType(MarkerLayer))).center.latitude;
+    await tester.pumpWidget(map(-33.7));
+    await tester.pumpAndSettle();
+    expect(centre(), closeTo(-33.7, 0.01));
+
+    await tester.pumpWidget(map(-33.4));
+    await tester.pumpAndSettle();
+
+    expect(centre(), closeTo(-33.4, 0.01));
+  });
+
+  testWidgets('a tapped mark stays in view as its card opens', (tester) async {
+    tester.view.physicalSize = const Size(400, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    CarPark carPark(String id, double lat, int occupied) => CarPark(
+          facilityId: id,
+          name: 'Car park $id',
+          suburb: 'Suburb',
+          address: '',
+          spots: 100,
+          occupied: occupied,
+          latitude: lat,
+          longitude: 150.9,
+        );
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: CarParkMap(
+          carParks: [carPark('1', -33.6, 1), carPark('2', -33.8, 2)],
+          onOpen: (_) {},
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    // The southern one, at the bottom of the map.
+    await tester.tap(find.text('98'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+
+    final mark = tester.getCenter(find.bySemanticsLabel('Car park 2, 98 of 100 spaces available'));
+    expect(mark.dy, lessThan(tester.getTopLeft(find.byType(CarParkCard)).dy - 20));
+  });
+
+  testWidgets('the list does not take page scrolling while the map hides it', (tester) async {
+    await _pumpScreen(tester, [_facility('1', 'Hornsby', 'Hornsby', '100', '1')]);
+    final page = PrimaryScrollController.of(tester.element(find.byType(CarParkScreen)));
+    expect(page.hasClients, isTrue);
+
+    await tester.tap(find.byTooltip('Map view'));
+    await tester.pumpAndSettle();
+    expect(page.hasClients, isFalse);
+
+    await tester.tap(find.byTooltip('List view'));
+    await tester.pumpAndSettle();
+    expect(page.hasClients, isTrue);
+  });
+
+  test('the numbers on the map marks are legible', () {
+    for (final level in SpaceLevel.values) {
+      final light = CarParkMap.markColour(level).computeLuminance();
+      expect((1.05) / (light + 0.05), greaterThanOrEqualTo(4.5), reason: '$level');
+    }
   });
 
   testWidgets('the map view fits a short page with large text', (tester) async {

@@ -65,6 +65,10 @@ class _CarParkScreenState extends State<CarParkScreen> {
   /// Whether the car parks are shown on a map rather than as a list.
   bool _mapView = false;
 
+  /// Holds the list's scrolling while the map hides it, so that status bar taps
+  /// and keyboard scrolling do not move it.
+  final _hiddenList = ScrollController();
+
   /// The suburb or car park name searched for, if any.
   String? _search;
   Future<TravelEstimate>? _travel;
@@ -103,6 +107,7 @@ class _CarParkScreenState extends State<CarParkScreen> {
   @override
   void dispose() {
     _lifecycle.dispose();
+    _hiddenList.dispose();
     _feed.removeListener(_showLatest);
     if (widget.feed == null) _feed.dispose();
     super.dispose();
@@ -373,7 +378,9 @@ class _CarParkScreenState extends State<CarParkScreen> {
     // The button that swaps the list and the map sits opposite, when there is
     // something to put on a map. With nothing, the list is shown.
     final mappable = visible.any((c) => c.latitude != null && c.longitude != null);
-    final showMap = _mapView && mappable;
+    // Forgotten, so that the map does not come back unasked.
+    if (!mappable) _mapView = false;
+    final showMap = _mapView;
     final info = !mappable
         ? travelInfo
         : Row(
@@ -422,27 +429,30 @@ class _CarParkScreenState extends State<CarParkScreen> {
                 index: showMap ? 1 : 0,
                 sizing: StackFit.expand,
                 children: [
-                  RefreshIndicator(
-                    onRefresh: () async {
-                      _reload();
-                      // A failure is shown by the FutureBuilder.
-                      await _future.then<void>((_) {}, onError: (_) {});
-                    },
-                    child: ListView(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      children: [
-                        if (compact) info,
-                        for (final carPark in visible)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            child: CarParkCard(
-                              carPark: carPark,
-                              favourites: widget.favourites,
-                              onTap: () => _showDetails(carPark),
+                  PrimaryScrollController(
+                    controller: showMap ? _hiddenList : PrimaryScrollController.of(context),
+                    child: RefreshIndicator(
+                      onRefresh: () async {
+                        _reload();
+                        // A failure is shown by the FutureBuilder.
+                        await _future.then<void>((_) {}, onError: (_) {});
+                      },
+                      child: ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        children: [
+                          if (compact) info,
+                          for (final carPark in visible)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 12),
+                              child: CarParkCard(
+                                carPark: carPark,
+                                favourites: widget.favourites,
+                                onTap: () => _showDetails(carPark),
+                              ),
                             ),
-                          ),
-                        if (compact) disclaimer,
-                      ],
+                          if (compact) disclaimer,
+                        ],
+                      ),
                     ),
                   ),
                   if (!showMap)
@@ -457,6 +467,7 @@ class _CarParkScreenState extends State<CarParkScreen> {
                           ConstrainedBox(
                             constraints: BoxConstraints(maxHeight: constraints.maxHeight * 0.3),
                             child: SingleChildScrollView(
+                              primary: false,
                               child: Column(children: [info, disclaimer]),
                             ),
                           ),
