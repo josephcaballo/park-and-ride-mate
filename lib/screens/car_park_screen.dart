@@ -12,6 +12,7 @@ import '../services/location_lookup.dart';
 import '../services/location_service.dart';
 import '../services/route_service.dart';
 import '../widgets/car_park_card.dart';
+import '../widgets/car_park_map.dart';
 import '../widgets/car_parks_view.dart';
 import 'car_park_detail_screen.dart';
 import '../widgets/park_and_ride_mate_logo.dart';
@@ -60,6 +61,9 @@ class _CarParkScreenState extends State<CarParkScreen> {
       widget.lookup ?? LocationLookup(widget.locationService ?? LocationService());
   // late final RouteService _routes = widget.routeService ?? RouteService();
   late Future<List<CarPark>> _future;
+
+  /// Whether the car parks are shown on a map rather than as a list.
+  bool _mapView = false;
 
   /// The suburb or car park name searched for, if any.
   String? _search;
@@ -219,6 +223,17 @@ class _CarParkScreenState extends State<CarParkScreen> {
     return TravelEstimate(meters: meters, seconds: 0, isRoute: false);
   }
 
+  void _showDetails(CarPark carPark) {
+    showCarParkDetails(
+      context,
+      feed: _feed,
+      lookup: _lookup,
+      carPark: carPark,
+      origin: _origin,
+      openLink: widget.openLink,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -347,7 +362,7 @@ class _CarParkScreenState extends State<CarParkScreen> {
             ? '$_locationError $nearby'
             : nearby;
 
-    final info = _TravelInfo(
+    final travelInfo = _TravelInfo(
       progress: progress,
       travel: _travel,
       summary: summary,
@@ -355,6 +370,29 @@ class _CarParkScreenState extends State<CarParkScreen> {
       // Only the location is retried, so the search box stays in place.
       onRetry: _locationError != null ? () => setState(() { _updateLocation(); }) : null,
     );
+    // The button that swaps the list and the map sits opposite, when there is
+    // something to put on a map. With nothing, the list is shown.
+    final mappable = visible.any((c) => c.latitude != null && c.longitude != null);
+    final showMap = _mapView && mappable;
+    final info = !mappable
+        ? travelInfo
+        : Row(
+            children: [
+              Expanded(child: travelInfo),
+              Padding(
+                // The same space below as the text, so that they line up.
+                padding: const EdgeInsets.only(right: 8, bottom: 12),
+                child: IconButton(
+                  tooltip: showMap ? 'List view' : 'Map view',
+                  icon: Icon(
+                    showMap ? Icons.list : Icons.map_outlined,
+                    color: brandBlueOn(context),
+                  ),
+                  onPressed: () => setState(() => _mapView = !showMap),
+                ),
+              ),
+            ],
+          );
     const disclaimer = EstimateDisclaimer();
 
     return LayoutBuilder(
@@ -379,35 +417,66 @@ class _CarParkScreenState extends State<CarParkScreen> {
             Expanded(
               // Keeps the scroll position when the widgets around it come and go.
               key: const ValueKey('results'),
-              child: RefreshIndicator(
-                onRefresh: () async {
-                  _reload();
-                  // A failure is shown by the FutureBuilder.
-                  await _future.then<void>((_) {}, onError: (_) {});
-                },
-                child: ListView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  children: [
-                    if (compact) info,
-                    for (final carPark in visible)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: CarParkCard(
-                          carPark: carPark,
-                          favourites: widget.favourites,
-                          onTap: () => showCarParkDetails(
-                            context,
-                            feed: _feed,
-                            lookup: _lookup,
-                            carPark: carPark,
+              // The list keeps its place while the map is shown.
+              child: IndexedStack(
+                index: showMap ? 1 : 0,
+                sizing: StackFit.expand,
+                children: [
+                  RefreshIndicator(
+                    onRefresh: () async {
+                      _reload();
+                      // A failure is shown by the FutureBuilder.
+                      await _future.then<void>((_) {}, onError: (_) {});
+                    },
+                    child: ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      children: [
+                        if (compact) info,
+                        for (final carPark in visible)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            child: CarParkCard(
+                              carPark: carPark,
+                              favourites: widget.favourites,
+                              onTap: () => _showDetails(carPark),
+                            ),
+                          ),
+                        if (compact) disclaimer,
+                      ],
+                    ),
+                  ),
+                  if (!showMap)
+                    const SizedBox.shrink()
+                  else
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // On a short page these scroll apart from the map,
+                        // which takes drags for itself.
+                        if (compact)
+                          ConstrainedBox(
+                            constraints: BoxConstraints(maxHeight: constraints.maxHeight * 0.3),
+                            child: SingleChildScrollView(
+                              child: Column(children: [info, disclaimer]),
+                            ),
+                          ),
+                        Expanded(
+                          // Kept as the page turns compact or back.
+                          key: const ValueKey('map'),
+                          child: CarParkMap(
+                            // A new search starts the map afresh.
+                            key: ValueKey(search),
+                            carParks: visible,
                             origin: _origin,
-                            openLink: widget.openLink,
+                            // A search may be far away, and is shown close up.
+                            radiusKm: search == null ? _radiusKm.toDouble() : null,
+                            favourites: widget.favourites,
+                            onOpen: _showDetails,
                           ),
                         ),
-                      ),
-                    if (compact) disclaimer,
-                  ],
-                ),
+                      ],
+                    ),
+                ],
               ),
             ),
             if (!compact) disclaimer,

@@ -14,8 +14,8 @@ import '../services/location_lookup.dart';
 import '../services/location_service.dart';
 import '../widgets/busy_bars.dart';
 import '../widgets/car_park_card.dart';
+import '../widgets/osm_map.dart';
 import '../widgets/warnings.dart';
-import 'settings_screen.dart' show feedbackEmail;
 
 /// Shows [carPark] on a page of its own.
 Future<void> showCarParkDetails(
@@ -402,19 +402,11 @@ class _MapViewState extends State<_MapView> {
   CarPark get carPark => widget.carPark;
   VoidCallback get onOpen => widget.onOpen;
 
-  // Made once for as long as the map is shown: a new provider on each rebuild
-  // would reload the tiles. The tile layer disposes it, so it is not reused
-  // after the map has gone (a car park that gains a location starts afresh).
-  // OpenStreetMap asks for a User-Agent that says who is asking, and how to
-  // reach them.
-  NetworkTileProvider? _tiles;
-
   @override
   Widget build(BuildContext context) {
     final lat = carPark.latitude;
     final lng = carPark.longitude;
     if (lat == null || lng == null) {
-      _tiles = null;
       return const ListTile(
         leading: Icon(Icons.location_off_outlined),
         title: Text('Map'),
@@ -444,15 +436,7 @@ class _MapViewState extends State<_MapView> {
                         ),
                       ),
                       children: [
-                        TileLayer(
-                          urlTemplate:
-                              'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                          tileProvider: _tiles ??= NetworkTileProvider(
-                            headers: {
-                              'User-Agent': '$userAgentName ($feedbackEmail)',
-                            },
-                          ),
-                        ),
+                        const OsmTileLayer(),
                         MarkerLayer(
                           markers: [
                             Marker(
@@ -471,24 +455,7 @@ class _MapViewState extends State<_MapView> {
                       ],
                     ),
                   ),
-                  Positioned(
-                    right: 0,
-                    bottom: 0,
-                    child: ColoredBox(
-                      color: Colors.white70,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 4,
-                          vertical: 1,
-                        ),
-                        child: Text(
-                          '© OpenStreetMap contributors',
-                          style: Theme.of(context).textTheme.labelSmall
-                              ?.copyWith(color: Colors.black87),
-                        ),
-                      ),
-                    ),
-                  ),
+                  const OsmAttribution(),
                 ],
               ),
             ),

@@ -12,6 +12,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:latlong2/latlong.dart' as geo;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
@@ -679,6 +680,90 @@ void main() {
     await tester.pump(const Duration(seconds: 15));
 
     expect(find.text('Updated 2 minutes ago'), findsOneWidget);
+  });
+
+  testWidgets('the map button swaps the list for a map of the nearby car parks', (tester) async {
+    await _pumpScreen(tester, [
+      _facility('1', 'Hornsby', 'Hornsby', '100', '1'),
+      _facility('2', 'Far Away', 'Newcastle', '100', '1', latitude: '-32.93', longitude: '151.78'),
+    ]);
+
+    await tester.tap(find.byTooltip('Map view'));
+    await tester.pumpAndSettle();
+
+    // Still on Home, with the search box and footnote.
+    expect(find.byType(FlutterMap), findsOneWidget);
+    expect(find.text('1 car park within 20 km'), findsOneWidget);
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.textContaining('Estimated availability'), findsOneWidget);
+    expect(find.byTooltip('Map view'), findsNothing);
+    expect(find.bySemanticsLabel('Hornsby, 99 of 100 spaces available'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('Far Away')), findsNothing);
+    expect(find.byType(CarParkCard), findsNothing);
+
+    await tester.tap(find.text('99'));
+    // The map waits to see whether this is the first of a double tap.
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.byType(CarParkCard), findsOneWidget);
+
+    await tester.tap(find.byType(CarParkCard));
+    await tester.pumpAndSettle();
+    expect(find.text('Car park details'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('List view'));
+    await tester.pumpAndSettle();
+    expect(find.byType(FlutterMap), findsNothing);
+    expect(find.byType(CarParkCard), findsOneWidget);
+    expect(find.byTooltip('Map view'), findsOneWidget);
+  });
+
+  testWidgets('the map starts on the 20 km around the user', (tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await _pumpScreen(tester, [_facility('1', 'Hornsby', 'Hornsby', '100', '1')]);
+
+    await tester.tap(find.byTooltip('Map view'));
+    await tester.pumpAndSettle();
+
+    final camera = MapCamera.of(tester.element(find.byType(MarkerLayer)));
+    // The map is taller than wide, so the circle spans its width.
+    final bounds = camera.visibleBounds;
+    final across = const geo.Distance().as(
+      geo.LengthUnit.Kilometer,
+      geo.LatLng(camera.center.latitude, bounds.west),
+      geo.LatLng(camera.center.latitude, bounds.east),
+    );
+    expect(across, inInclusiveRange(40, 50));
+  });
+
+  testWidgets('the map view fits a short page with large text', (tester) async {
+    tester.view.physicalSize = const Size(640, 360);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    await _pumpScreen(tester, [_facility('1', 'Hornsby', 'Hornsby', '100', '1')]);
+
+    await tester.ensureVisible(find.byTooltip('Map view'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Map view'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(FlutterMap), findsOneWidget);
+    expect(find.byTooltip('List view'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('there is no map button with nothing listed', (tester) async {
+    await _pumpScreen(tester, [
+      _facility('1', 'Far Away', 'Newcastle', '100', '1', latitude: '-32.93', longitude: '151.78'),
+    ]);
+
+    expect(find.byTooltip('Map view'), findsNothing);
   });
 
   testWidgets('cards fit a narrow screen with large text', (tester) async {
