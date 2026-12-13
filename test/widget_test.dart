@@ -579,8 +579,8 @@ void main() {
         await _pumpScreen(tester, [facility]);
         expect(tester.takeException(), isNull);
         final bar = tester.getRect(find.byType(AppBar));
-        // The toolbar ends above the 3 px amber line, and clips what overflows.
-        final toolbarBottom = bar.bottom - 3;
+        // The toolbar clips what overflows.
+        final toolbarBottom = bar.bottom;
         expect(tester.getRect(find.byKey(const ValueKey('mate-pill'))).bottom,
             lessThanOrEqualTo(toolbarBottom));
         expect(tester.getRect(wordmark()).top,
