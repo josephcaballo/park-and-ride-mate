@@ -249,10 +249,6 @@ class _CarParkScreenState extends State<CarParkScreen> {
       appBar: AppBar(
         backgroundColor: brandBlue,
         foregroundColor: Colors.white,
-        bottom: const PreferredSize(
-          preferredSize: Size.fromHeight(3),
-          child: ColoredBox(color: brandAccent, child: SizedBox(height: 3, width: double.infinity)),
-        ),
         // Read as the app's name, not as "Park", "Ride" and "MATE" in pieces.
         title: Semantics(
           header: true,
